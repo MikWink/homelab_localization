@@ -7,7 +7,7 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == '/health':
             body = b'ok\n'
         elif self.path == '/':
-            body = 'Localization: Die Webapp wird vorbereitet.\n'.encode()
+            body = 'Localization: Test\n'.encode()
         else:
             self.send_error(404)
             return
