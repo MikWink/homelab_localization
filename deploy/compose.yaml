@@ -1,0 +1,12 @@
+services:
+  web:
+    image: ${WEB_IMAGE:?WEB_IMAGE must be set by the updater}
+    restart: unless-stopped
+    ports:
+      - "${WEB_PORT:-8000}:8000"
+    volumes:
+      - web_data:/data
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+volumes:
+  web_data:

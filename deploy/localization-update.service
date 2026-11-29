@@ -1,0 +1,10 @@
+[Unit]
+Description=Update localization web application
+Requires=docker.service
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/homelab-localization/deploy
+ExecStart=/usr/bin/python3 /opt/homelab-localization/deploy/update.py
