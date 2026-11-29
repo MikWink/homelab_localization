@@ -50,9 +50,18 @@ class AppTests(unittest.TestCase):
             status, headers, body = self.request('GET', '/')
         self.assertEqual(status, 200)
         self.assertIn('Unavailable or not configured', body)
+        self.assertIn('Noch kein Grundriss', body)
+        self.assertIn('Keine Daten', body)
+        self.assertIn('class="light offline"', body)
         self.assertIn('SameSite=Strict', headers['Set-Cookie'])
         self.assertEqual(self.request('GET', '/health')[0], 200)
         self.assertEqual(self.request('GET', '/missing')[0], 404)
+
+    def test_online_mqtt_status(self):
+        with patch.object(app, 'broker_status', return_value='Connected successfully'):
+            status, _, body = self.request('GET', '/')
+        self.assertEqual(status, 200)
+        self.assertIn('class="light online"', body)
 
     def test_publish_persists_and_escapes_history(self):
         with patch.object(app, 'publish') as publish:
