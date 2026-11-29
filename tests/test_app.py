@@ -50,7 +50,7 @@ class AppTests(unittest.TestCase):
             status, headers, body = self.request('GET', '/')
         self.assertEqual(status, 200)
         self.assertIn('Unavailable or not configured', body)
-        self.assertIn('Noch kein Grundriss', body)
+        self.assertIn('id="floorplan"', body)
         self.assertIn('Keine Daten', body)
         self.assertIn('class="light offline"', body)
         self.assertIn('SameSite=Strict', headers['Set-Cookie'])
@@ -62,6 +62,18 @@ class AppTests(unittest.TestCase):
             status, _, body = self.request('GET', '/')
         self.assertEqual(status, 200)
         self.assertIn('class="light online"', body)
+
+    def test_floorplan_persistence_conflict_and_csrf(self):
+        plan = {'grid': 0.5, 'rooms': [{'name': 'Wohnzimmer', 'points': [[0,0],[4,0],[4,3],[0,3]]}]}
+        payload = json.dumps({'revision': 0, 'plan': plan})
+        headers = {'Content-Type': 'application/json', 'Origin': 'http://' + self.host,
+                   'Cookie': 'csrf=' + app.TOKEN, 'X-CSRF-Token': app.TOKEN}
+        self.assertEqual(self.request('POST', '/api/floorplan', payload, headers)[0], 200)
+        self.assertEqual(self.request('POST', '/api/floorplan', payload, headers)[0], 409)
+        result = json.loads(self.request('GET', '/api/floorplan')[2])
+        self.assertEqual(result, {'revision': 1, 'plan': plan})
+        self.assertEqual(self.request('POST', '/api/floorplan', payload, {**headers, 'Origin': 'http://evil.example'})[0], 403)
+        self.assertEqual(self.request('GET', '/floorplan.js')[0], 200)
 
     def test_publish_persists_and_escapes_history(self):
         with patch.object(app, 'publish') as publish:

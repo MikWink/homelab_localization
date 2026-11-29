@@ -2,6 +2,12 @@
 
 Die Webapp zeigt den MQTT-Verbindungsstatus, sendet Testnachrichten unter `localization/` und speichert den Sendeverlauf in SQLite. Fingerprinting und ESP32-Anbindung sind noch nicht implementiert.
 
+## Grundriss-Editor
+
+Im Dashboard **„Grundriss bearbeiten“** und dann **„+ Raum zeichnen“** wählen. Ecken nacheinander auf dem Raster anklicken; Wände müssen waagerecht oder senkrecht sein. Mit einem Klick auf die erste Ecke den Raum schließen und benennen. Benachbarte Räume dürfen gemeinsame Wände haben, sich aber nicht überlappen. Änderungen müssen ausdrücklich gespeichert werden. Räume können ausgewählt und gelöscht werden; zum Ändern ihrer Form müssen sie derzeit gelöscht und neu gezeichnet werden.
+
+Die Rasterweite ist in Metern einstellbar. Bereits gezeichnete Koordinaten bleiben beim Ändern der Rasterweite erhalten. Die Zeichenfläche umfasst aktuell 20 × 15 Meter und lässt sich nicht verschieben oder zoomen. Der Grundriss liegt in der bestehenden SQLite-Datenbank im Docker-Volume und überlebt Container-Updates. Bei gleichzeitiger Bearbeitung erkennt die App konkurrierende Speichervorgänge; in diesem Fall die Seite neu laden. Zonen, ESP-Standorte und Kalibrierpunkte sind noch nicht implementiert.
+
 ## MQTT einrichten
 
 Die Webapp verwendet MQTT 3.1.1 mit Benutzername und Passwort und unverschlüsselter TCP-Verbindung. Sie ist für ein vertrauenswürdiges Heimnetz gedacht; MQTT über TLS wird derzeit nicht unterstützt. Ein eigenes Broker-Konto mit Schreibrechten ausschließlich für `localization/#` ist empfohlen. Die App ist ohne Anmeldung erreichbar: Jeder mit Zugriff kann Nachrichten senden und den gespeicherten Verlauf lesen. Nicht ins Internet freigeben.

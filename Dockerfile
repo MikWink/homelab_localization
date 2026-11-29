@@ -1,6 +1,6 @@
 FROM python:3.13-slim
 WORKDIR /app
-COPY app.py /app/app.py
+COPY app.py floorplan.py floorplan.js /app/
 RUN mkdir -p /data && chown 65534:65534 /data
 USER 65534:65534
 EXPOSE 8000

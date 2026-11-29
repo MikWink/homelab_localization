@@ -11,6 +11,7 @@ import socket
 import sqlite3
 import struct
 from urllib.parse import parse_qs, urlsplit
+import floorplan
 
 DATA_DIR = Path(os.environ.get('DATA_DIR', '/data'))
 TOKEN = secrets.token_urlsafe(32)
@@ -117,13 +118,26 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header('Content-Length', str(len(body)))
         self.send_header('Cache-Control', 'no-store')
         self.send_header('X-Content-Type-Options', 'nosniff')
-        self.send_header('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'")
+        self.send_header('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; script-src 'self'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'")
         for key, value in headers:
             self.send_header(key, value)
         self.end_headers()
         self.wfile.write(body)
 
     def do_GET(self):
+        if self.path == '/floorplan.js':
+            self.respond(200, (Path(__file__).parent / 'floorplan.js').read_text(), 'text/javascript; charset=utf-8')
+            return
+        if self.path == '/api/floorplan':
+            try:
+                with database() as db:
+                    db.execute('CREATE TABLE IF NOT EXISTS floorplan (id INTEGER PRIMARY KEY CHECK(id=1), revision INTEGER NOT NULL, data TEXT NOT NULL)')
+                    row = db.execute('SELECT revision, data FROM floorplan WHERE id=1').fetchone()
+                data = {'revision': row[0], 'plan': json.loads(row[1])} if row else {'revision': 0, 'plan': {'grid': 0.5, 'rooms': []}}
+                self.respond(200, json.dumps(data), 'application/json')
+            except (OSError, sqlite3.Error, ValueError):
+                self.respond(503, 'Datenbank nicht verfügbar')
+            return
         if self.path == '/health':
             try:
                 with database() as db:
@@ -149,7 +163,7 @@ class Handler(BaseHTTPRequestHandler):
         body = f'''<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Localization</title><style>
         *{{box-sizing:border-box}}body{{font:15px system-ui,sans-serif;background:#090c14;color:#edf2ff;margin:0}}main{{max-width:1440px;margin:auto;padding:32px}}header{{display:flex;justify-content:space-between;align-items:center;gap:18px;margin-bottom:28px}}h1{{font-size:27px;margin:3px 0;letter-spacing:-1px}}h2{{font-size:17px;margin:0 0 8px}}p{{line-height:1.55}}.eyebrow{{font-size:11px;text-transform:uppercase;letter-spacing:.18em;color:#8b9fff;font-weight:700}}.muted,small{{color:#929eb5}}.layout{{display:grid;grid-template-columns:minmax(0,2fr) minmax(260px,1fr);gap:18px}}section{{background:#111827;border:1px solid #253047;border-radius:18px;padding:22px;box-shadow:0 12px 40px #0003}}.map{{height:390px;margin-top:20px;border:1px solid #27354b;border-radius:12px;display:grid;place-items:center;text-align:center;background-color:#0c1422;background-image:linear-gradient(#26344a55 1px,transparent 1px),linear-gradient(90deg,#26344a55 1px,transparent 1px);background-size:28px 28px}}.empty{{padding:20px;max-width:380px}}.icon{{font-size:30px;color:#8999ff}}.badge{{font-size:12px;border:1px solid #35415a;border-radius:99px;padding:7px 12px;color:#a6b4cc}}.status{{display:flex;align-items:center;gap:12px;padding:14px 0;border-bottom:1px solid #253047}}.status:last-child{{border:0}}.light{{width:10px;height:10px;border-radius:50%;background:#7c8798;flex-shrink:0}}.online{{background:#38e0a0;box-shadow:0 0 12px #38e0a0}}.offline{{background:#f46c79;box-shadow:0 0 12px #f46c79}}.unknown{{background:#8592a8}}.status span:last-child{{margin-left:auto;font-size:12px;color:#a6b4cc}}.stack{{display:grid;gap:18px;align-content:start}}details{{margin-top:18px;background:#111827;border:1px solid #253047;border-radius:18px;padding:20px}}summary{{cursor:pointer;font-weight:650}}label{{display:block;margin:12px 0 4px;color:#b7c3d7}}input,textarea{{width:100%;padding:10px;background:#0b1220;color:#fff;border:1px solid #34425c;border-radius:7px;font:inherit}}button{{background:#7585ff;color:#0a1020;font-weight:700;border:0;border-radius:8px;padding:10px 18px;margin-top:14px;cursor:pointer}}.table{{overflow-x:auto}}table{{border-collapse:collapse;width:100%}}td,th{{text-align:left;padding:9px;border-bottom:1px solid #253047;vertical-align:top;white-space:pre-wrap;overflow-wrap:anywhere}}code{{color:#a5b4ff}}@media(max-width:750px){{main{{padding:18px}}.layout{{grid-template-columns:1fr}}.map{{height:280px}}}}</style></head><body><main>
         <header><div><div class="eyebrow">Indoor Intelligence</div><h1>Localization</h1><span class="muted">Dein Raum. Dein Standort.</span></div><span class="badge">Vorbereitung</span></header>
-        <div class="layout"><section><div class="eyebrow">Übersicht</div><h2>Grundriss</h2><span class="muted">Deine Wohnung auf einen Blick</span><div class="map"><div class="empty"><div class="icon">⌗</div><h2>Noch kein Grundriss</h2><p class="muted">Der Grundriss-Editor wird vorbereitet. Eine echte Handyposition ist noch nicht verfügbar.</p></div></div></section>
+        <div class="layout"><section><div class="eyebrow">Übersicht</div><h2>Grundriss</h2><span class="muted">Deine Wohnung auf einen Blick · Position noch nicht verfügbar</span><div id="floorplan" data-token="{TOKEN}"><div class="map"><div class="empty"><h2>Noch kein Grundriss</h2><p class="muted">Zum Bearbeiten JavaScript aktivieren.</p></div></div></div><script src="/floorplan.js" defer></script></section>
         <div class="stack"><section><div class="eyebrow">Verbindung</div><h2>Systemstatus</h2><div class="status"><i class="light online"></i> Webapp <span>Aktiv</span></div><div class="status"><i class="light {mqtt_class}"></i> MQTT <span>{status}</span></div><div class="status"><i class="light unknown"></i> ESP32 <span>Keine Daten</span></div><small>MQTT wird beim Laden der Seite geprüft. ESP-Empfang ist noch nicht implementiert.</small></section>
         <section><div class="eyebrow">Fingerprinting</div><h2>Kalibrierung</h2><p class="muted">Zonen und Kalibrierpunkte werden vorbereitet. Es liegen noch keine Messungen vor.</p><span class="badge">Noch nicht verfügbar</span></section></div></div>
         <details><summary>MQTT-Testnachricht senden</summary><p class="muted">Nur Topics unter <code>localization/</code> sind erlaubt.</p><form method="post" action="/publish"><input type="hidden" name="csrf" value="{TOKEN}"><label for="topic">Topic</label><input id="topic" name="topic" value="localization/test" maxlength="256" required><label for="message">Nachricht</label><textarea id="message" name="message" rows="4" maxlength="4096"></textarea><button type="submit">Nachricht senden</button></form><p><small>QoS 0: Das Senden bestätigt weder die Annahme durch den Broker noch die Verarbeitung durch Home Assistant.</small></p></details>
@@ -157,6 +171,9 @@ class Handler(BaseHTTPRequestHandler):
         self.respond(200, body, headers=[('Set-Cookie', f'csrf={TOKEN}; HttpOnly; SameSite=Strict; Path=/')])
 
     def do_POST(self):
+        if self.path == '/api/floorplan':
+            self.save_floorplan()
+            return
         if self.path != '/publish':
             self.send_error(404)
             return
@@ -197,6 +214,40 @@ class Handler(BaseHTTPRequestHandler):
             self.respond(503, 'History database unavailable; check history before retrying.')
             return
         self.respond(303, '', headers=[('Location', '/')])
+
+    def save_floorplan(self):
+        origin = self.headers.get('Origin', '')
+        parsed = urlsplit(origin)
+        cookie = SimpleCookie(self.headers.get('Cookie', ''))
+        if (parsed.scheme not in ('http', 'https') or parsed.netloc != self.headers.get('Host', '')
+                or not cookie.get('csrf') or not secrets.compare_digest(cookie['csrf'].value, TOKEN)
+                or not secrets.compare_digest(self.headers.get('X-CSRF-Token', ''), TOKEN)
+                or self.headers.get('Content-Type', '').split(';')[0] != 'application/json'):
+            self.send_error(403)
+            return
+        try:
+            length = int(self.headers.get('Content-Length', '0'))
+            if not 0 < length <= 65536:
+                raise ValueError('Anfrage zu groß oder leer')
+            data = json.loads(self.rfile.read(length))
+            if not isinstance(data, dict) or set(data) != {'revision', 'plan'} or type(data['revision']) is not int:
+                raise ValueError('Ungültige Anfrage')
+            plan = floorplan.validate(data['plan'])
+            with database() as db:
+                db.execute('CREATE TABLE IF NOT EXISTS floorplan (id INTEGER PRIMARY KEY CHECK(id=1), revision INTEGER NOT NULL, data TEXT NOT NULL)')
+                db.execute('BEGIN IMMEDIATE')
+                row = db.execute('SELECT revision FROM floorplan WHERE id=1').fetchone()
+                current = row[0] if row else 0
+                if current != data['revision']:
+                    self.respond(409, 'Der Grundriss wurde inzwischen geändert. Bitte neu laden.')
+                    return
+                db.execute('INSERT OR REPLACE INTO floorplan (id, revision, data) VALUES (1, ?, ?)', (current + 1, json.dumps(plan)))
+                db.commit()
+            self.respond(200, json.dumps({'revision': current + 1}), 'application/json')
+        except (ValueError, UnicodeError, KeyError) as exc:
+            self.respond(400, str(exc), 'text/plain; charset=utf-8')
+        except (OSError, sqlite3.Error):
+            self.respond(503, 'Datenbank nicht verfügbar')
 
 
 if __name__ == '__main__':
