@@ -1,6 +1,32 @@
 # Homelab Localization
 
-Grundgerüst für eine auf einem Raspberry Pi betriebene Localization-Webapp. Aktuell zeigt die Anwendung **nur eine Startseite**; MQTT, Fingerprinting und ESP32-Anbindung sind noch nicht implementiert.
+Die Webapp zeigt den MQTT-Verbindungsstatus, sendet Testnachrichten unter `localization/` und speichert den Sendeverlauf in SQLite. Fingerprinting und ESP32-Anbindung sind noch nicht implementiert.
+
+## MQTT einrichten
+
+Die Webapp verwendet MQTT 3.1.1 mit Benutzername und Passwort und unverschlüsselter TCP-Verbindung. Sie ist für ein vertrauenswürdiges Heimnetz gedacht; MQTT über TLS wird derzeit nicht unterstützt. Ein eigenes Broker-Konto mit Schreibrechten ausschließlich für `localization/#` ist empfohlen. Die App ist ohne Anmeldung erreichbar: Jeder mit Zugriff kann Nachrichten senden und den gespeicherten Verlauf lesen. Nicht ins Internet freigeben.
+
+Das bestehende Docker-Volume wurde vor dieser App-Version möglicherweise als root angelegt. **Vor dem Update** einmalig auf dem Pi die Eigentümerschaft für den unprivilegierten Container-Benutzer setzen (das Volume wird dabei nicht gelöscht):
+
+```sh
+sudo docker run --rm --user root -v localization_web_data:/data ghcr.io/mikwink/homelab_localization:latest chown 65534:65534 /data
+```
+
+Die Zugangsdaten werden direkt auf dem Pi im Volume abgelegt, nicht im Repository. Auf dem Pi das Volume-Verzeichnis ermitteln und die Datei als root anlegen:
+
+```sh
+sudo docker volume inspect localization_web_data --format '{{ .Mountpoint }}'
+```
+
+Im ausgegebenen Verzeichnis eine Datei `config.json` mit folgendem Inhalt erstellen; Werte durch deine eigenen ersetzen:
+
+```json
+{"host":"host.docker.internal","port":1883,"username":"DEIN_BENUTZER","password":"DEIN_PASSWORT"}
+```
+
+Die Datei muss für UID 65534 lesbar und für andere nicht lesbar sein, z. B. mit `sudo chown 65534:65534 <VOLUME-PFAD>/config.json` und `sudo chmod 600 <VOLUME-PFAD>/config.json`. Der Broker muss Verbindungen von der Docker-Bridge annehmen; falls er nur auf `127.0.0.1` lauscht, funktioniert `host.docker.internal` nicht. Eine Firewall und Broker-ACLs sollten den Zugang einschränken. Die Konfiguration wird bei jedem Verbindungsversuch neu gelesen.
+
+Ein erfolgreicher QoS-0-Sendeversuch bedeutet nur, dass die Nachricht an die TCP-Verbindung geschrieben wurde; weder Broker-Annahme noch Verarbeitung durch Home Assistant sind damit bestätigt. Fehlschläge können eine unklare Zustellung haben. Der Verlauf enthält vollständige Nachrichten, wird nicht automatisch gelöscht und zeigt die letzten 100 Einträge; das Docker-Volume ist kein Backup.
 
 ## Build und Deployment
 

@@ -1,29 +1,105 @@
 import http.client
 from http.server import ThreadingHTTPServer
+import json
 from pathlib import Path
+import socket
 import sys
+import tempfile
 import threading
 import unittest
+from unittest.mock import patch
+from urllib.parse import urlencode
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from app import Handler
+import app
 
 
 class AppTests(unittest.TestCase):
-    def test_routes(self):
-        server = ThreadingHTTPServer(('127.0.0.1', 0), Handler)
-        thread = threading.Thread(target=server.serve_forever, daemon=True)
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.data_patch = patch.object(app, 'DATA_DIR', Path(self.temp.name))
+        self.data_patch.start()
+        self.addCleanup(self.data_patch.stop)
+        self.server = ThreadingHTTPServer(('127.0.0.1', 0), app.Handler)
+        self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
+        self.thread.start()
+        self.addCleanup(self.server.server_close)
+        self.addCleanup(self.thread.join, 2)
+        self.addCleanup(self.server.shutdown)
+        self.host = f'127.0.0.1:{self.server.server_port}'
+
+    def request(self, method, path, body=None, headers=None):
+        conn = http.client.HTTPConnection(self.host, timeout=5)
+        try:
+            conn.request(method, path, body, headers or {})
+            response = conn.getresponse()
+            return response.status, dict(response.getheaders()), response.read().decode()
+        finally:
+            conn.close()
+
+    def post(self, topic='localization/test', message='hello', origin=None, token=None):
+        token = token or app.TOKEN
+        return self.request('POST', '/publish', urlencode({'csrf': token, 'topic': topic, 'message': message}), {
+            'Content-Type': 'application/x-www-form-urlencoded', 'Origin': origin or 'http://' + self.host,
+            'Cookie': 'csrf=' + app.TOKEN,
+        })
+
+    def test_routes_and_offline_status(self):
+        with patch.object(app, 'connect_mqtt', side_effect=OSError):
+            status, headers, body = self.request('GET', '/')
+        self.assertEqual(status, 200)
+        self.assertIn('Unavailable or not configured', body)
+        self.assertIn('SameSite=Strict', headers['Set-Cookie'])
+        self.assertEqual(self.request('GET', '/health')[0], 200)
+        self.assertEqual(self.request('GET', '/missing')[0], 404)
+
+    def test_publish_persists_and_escapes_history(self):
+        with patch.object(app, 'publish') as publish:
+            self.assertEqual(self.post(message='<script>alert(1)</script>')[0], 303)
+            publish.assert_called_once_with('localization/test', '<script>alert(1)</script>')
+        with patch.object(app, 'connect_mqtt', side_effect=OSError):
+            body = self.request('GET', '/')[2]
+        self.assertIn('&lt;script&gt;', body)
+        self.assertNotIn('<script>', body)
+        self.assertIn('Sent (QoS 0; not acknowledged)', body)
+
+    def test_failure_is_recorded(self):
+        with patch.object(app, 'publish', side_effect=OSError):
+            self.assertEqual(self.post()[0], 303)
+        with app.database() as db:
+            self.assertIn('Failed', db.execute('select result from history').fetchone()[0])
+
+    def test_rejects_cross_origin_bad_token_and_bad_topics(self):
+        with patch.object(app, 'publish') as publish:
+            self.assertEqual(self.post(origin='http://evil.example')[0], 403)
+            self.assertEqual(self.post(token='wrong')[0], 403)
+            for topic in ['other/test', 'localization/', 'localization/#', 'localization/+']:
+                self.assertEqual(self.post(topic=topic)[0], 400)
+            publish.assert_not_called()
+
+    def test_mqtt_protocol_against_fake_broker(self):
+        listener = socket.socket()
+        listener.bind(('127.0.0.1', 0))
+        listener.listen(1)
+        self.addCleanup(listener.close)
+        (Path(self.temp.name) / 'config.json').write_text(json.dumps({'host': '127.0.0.1', 'port': listener.getsockname()[1], 'username': 'user', 'password': 'secret'}))
+        captured = []
+        def broker():
+            conn, _ = listener.accept()
+            with conn:
+                conn.settimeout(3)
+                captured.append(conn.recv(1024))
+                conn.sendall(b'\x20\x02\x00\x00')
+                captured.append(conn.recv(1024))
+        thread = threading.Thread(target=broker)
         thread.start()
-        self.addCleanup(server.server_close)
-        self.addCleanup(thread.join, 2)
-        self.addCleanup(server.shutdown)
-        for path, status in [('/', 200), ('/health', 200), ('/missing', 404)]:
-            with self.subTest(path=path):
-                conn = http.client.HTTPConnection('127.0.0.1', server.server_port, timeout=2)
-                try:
-                    conn.request('GET', path)
-                    response = conn.getresponse()
-                    self.assertEqual(response.status, status)
-                    response.read()
-                finally:
-                    conn.close()
+        app.publish('localization/test', 'hello')
+        thread.join(4)
+        self.assertFalse(thread.is_alive())
+        self.assertIn(b'MQTT', captured[0])
+        self.assertIn(b'localization/testhello', captured[1])
+
+
+if __name__ == '__main__':
+    unittest.main()
