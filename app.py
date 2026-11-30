@@ -10,8 +10,10 @@ import secrets
 import socket
 import sqlite3
 import struct
+import threading
 from urllib.parse import parse_qs, urlsplit
 import floorplan
+import esp_monitor
 
 DATA_DIR = Path(os.environ.get('DATA_DIR', '/data'))
 TOKEN = secrets.token_urlsafe(32)
@@ -106,6 +108,9 @@ def publish(topic, message):
         sock.sendall(b'\xe0\x00')
 
 
+monitor = esp_monitor.Monitor(connect_mqtt, field, packet)
+
+
 def escape(value):
     return html.escape(str(value), quote=True)
 
@@ -125,6 +130,12 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_GET(self):
+        if self.path == '/api/esps':
+            self.respond(200, json.dumps(monitor.snapshot(), ensure_ascii=False), 'application/json; charset=utf-8')
+            return
+        if self.path == '/esp_monitor.js':
+            self.respond(200, (Path(__file__).parent / 'esp_monitor.js').read_text(), 'text/javascript; charset=utf-8')
+            return
         if self.path == '/floorplan.js':
             self.respond(200, (Path(__file__).parent / 'floorplan.js').read_text(), 'text/javascript; charset=utf-8')
             return
@@ -164,7 +175,8 @@ class Handler(BaseHTTPRequestHandler):
         *{{box-sizing:border-box}}body{{font:15px system-ui,sans-serif;background:#090c14;color:#edf2ff;margin:0}}main{{max-width:1440px;margin:auto;padding:32px}}header{{display:flex;justify-content:space-between;align-items:center;gap:18px;margin-bottom:28px}}h1{{font-size:27px;margin:3px 0;letter-spacing:-1px}}h2{{font-size:17px;margin:0 0 8px}}p{{line-height:1.55}}.eyebrow{{font-size:11px;text-transform:uppercase;letter-spacing:.18em;color:#8b9fff;font-weight:700}}.muted,small{{color:#929eb5}}.layout{{display:grid;grid-template-columns:minmax(0,2fr) minmax(260px,1fr);gap:18px}}section{{background:#111827;border:1px solid #253047;border-radius:18px;padding:22px;box-shadow:0 12px 40px #0003}}.map{{height:390px;margin-top:20px;border:1px solid #27354b;border-radius:12px;display:grid;place-items:center;text-align:center;background-color:#0c1422;background-image:linear-gradient(#26344a55 1px,transparent 1px),linear-gradient(90deg,#26344a55 1px,transparent 1px);background-size:28px 28px}}.empty{{padding:20px;max-width:380px}}.icon{{font-size:30px;color:#8999ff}}.badge{{font-size:12px;border:1px solid #35415a;border-radius:99px;padding:7px 12px;color:#a6b4cc}}.status{{display:flex;align-items:center;gap:12px;padding:14px 0;border-bottom:1px solid #253047}}.status:last-child{{border:0}}.light{{width:10px;height:10px;border-radius:50%;background:#7c8798;flex-shrink:0}}.online{{background:#38e0a0;box-shadow:0 0 12px #38e0a0}}.offline{{background:#f46c79;box-shadow:0 0 12px #f46c79}}.unknown{{background:#8592a8}}.status span:last-child{{margin-left:auto;font-size:12px;color:#a6b4cc}}.stack{{display:grid;gap:18px;align-content:start}}details{{margin-top:18px;background:#111827;border:1px solid #253047;border-radius:18px;padding:20px}}summary{{cursor:pointer;font-weight:650}}label{{display:block;margin:12px 0 4px;color:#b7c3d7}}input,textarea{{width:100%;padding:10px;background:#0b1220;color:#fff;border:1px solid #34425c;border-radius:7px;font:inherit}}button{{background:#7585ff;color:#0a1020;font-weight:700;border:0;border-radius:8px;padding:10px 18px;margin-top:14px;cursor:pointer}}.table{{overflow-x:auto}}table{{border-collapse:collapse;width:100%}}td,th{{text-align:left;padding:9px;border-bottom:1px solid #253047;vertical-align:top;white-space:pre-wrap;overflow-wrap:anywhere}}code{{color:#a5b4ff}}@media(max-width:750px){{main{{padding:18px}}.layout{{grid-template-columns:1fr}}.map{{height:280px}}}}</style></head><body><main>
         <header><div><div class="eyebrow">Indoor Intelligence</div><h1>Localization</h1><span class="muted">Dein Raum. Dein Standort.</span></div><span class="badge">Vorbereitung</span></header>
         <div class="layout"><section><div class="eyebrow">Übersicht</div><h2>Grundriss</h2><span class="muted">Deine Wohnung auf einen Blick · Position noch nicht verfügbar</span><div id="floorplan" data-token="{TOKEN}"><div class="map"><div class="empty"><h2>Noch kein Grundriss</h2><p class="muted">Zum Bearbeiten JavaScript aktivieren.</p></div></div></div><script src="/floorplan.js" defer></script></section>
-        <div class="stack"><section><div class="eyebrow">Verbindung</div><h2>Systemstatus</h2><div class="status"><i class="light online"></i> Webapp <span>Aktiv</span></div><div class="status"><i class="light {mqtt_class}"></i> MQTT <span>{status}</span></div><div class="status"><i class="light unknown"></i> ESP32 <span>Keine Daten</span></div><small>MQTT wird beim Laden der Seite geprüft. ESP-Empfang ist noch nicht implementiert.</small></section>
+        <div class="stack"><section><div class="eyebrow">Verbindung</div><h2>Systemstatus</h2><div class="status"><i class="light online"></i> Webapp <span>Aktiv</span></div><div class="status"><i class="light {mqtt_class}"></i> MQTT <span>{status}</span></div><small>MQTT-Verbindung wird beim Laden der Seite geprüft.</small></section>
+        <section><div class="eyebrow">Sensoren</div><h2>ESP32</h2><small id="esp-connection">MQTT-Empfang wird geprüft …</small><div id="esp-list"><p class="muted">Keine Daten</p></div><small>Messwerte sind nach 20 Sekunden ohne Empfang nicht mehr aktuell.</small><script src="/esp_monitor.js" defer></script></section>
         <section><div class="eyebrow">Fingerprinting</div><h2>Kalibrierung</h2><p class="muted">Zonen und Kalibrierpunkte werden vorbereitet. Es liegen noch keine Messungen vor.</p><span class="badge">Noch nicht verfügbar</span></section></div></div>
         <details><summary>MQTT-Testnachricht senden</summary><p class="muted">Nur Topics unter <code>localization/</code> sind erlaubt.</p><form method="post" action="/publish"><input type="hidden" name="csrf" value="{TOKEN}"><label for="topic">Topic</label><input id="topic" name="topic" value="localization/test" maxlength="256" required><label for="message">Nachricht</label><textarea id="message" name="message" rows="4" maxlength="4096"></textarea><button type="submit">Nachricht senden</button></form><p><small>QoS 0: Das Senden bestätigt weder die Annahme durch den Broker noch die Verarbeitung durch Home Assistant.</small></p></details>
         <details><summary>Letzte Sendeversuche</summary><p><small>Letzte 100 Einträge; Zeiten in UTC. Nachrichten werden ohne automatisches Ablaufdatum gespeichert.</small></p><div class="table"><table><thead><tr><th>Zeit (UTC)</th><th>Topic</th><th>Nachricht</th><th>Ergebnis</th></tr></thead><tbody>{entries}</tbody></table></div></details></main></body></html>'''
@@ -251,4 +263,5 @@ class Handler(BaseHTTPRequestHandler):
 
 
 if __name__ == '__main__':
+    threading.Thread(target=monitor.run, daemon=True, name='mqtt-subscriber').start()
     ThreadingHTTPServer(('0.0.0.0', 8000), Handler).serve_forever()

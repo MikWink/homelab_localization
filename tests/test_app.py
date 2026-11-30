@@ -63,6 +63,14 @@ class AppTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertIn('class="light online"', body)
 
+    def test_esp_api_and_script(self):
+        with patch.object(app.monitor, 'snapshot', return_value={'connected': True, 'devices': [{'name': 'esp-küche'}]}):
+            status, headers, body = self.request('GET', '/api/esps')
+        self.assertEqual(status, 200)
+        self.assertIn('application/json', headers['Content-Type'])
+        self.assertEqual(json.loads(body)['devices'][0]['name'], 'esp-küche')
+        self.assertEqual(self.request('GET', '/esp_monitor.js')[0], 200)
+
     def test_floorplan_persistence_conflict_and_csrf(self):
         plan = {'grid': 0.5, 'rooms': [{'name': 'Wohnzimmer', 'points': [[0,0],[4,0],[4,3],[0,3]]}]}
         payload = json.dumps({'revision': 0, 'plan': plan})

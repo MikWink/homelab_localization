@@ -1,3 +1,12 @@
 __pycache__/
 *.py[cod]
 .env
+
+# Local ESP32 credentials
+esp32_code/test/config.h
+
+.agents/
+skills-lock.json
+AGENTS.md
+.scratch/
+docs/

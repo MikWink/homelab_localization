@@ -1,6 +1,16 @@
 # Homelab Localization
 
-Die Webapp zeigt den MQTT-Verbindungsstatus, sendet Testnachrichten unter `localization/` und speichert den Sendeverlauf in SQLite. Fingerprinting und ESP32-Anbindung sind noch nicht implementiert.
+Die Webapp zeigt den MQTT-Verbindungsstatus und aktuelle ESP32-Messungen, sendet Testnachrichten unter `localization/` und speichert den Sendeverlauf in SQLite. Fingerprinting ist noch nicht implementiert.
+
+## ESP32-Testsketch
+
+`esp32_code/test/test.ino` scannt nach der konfigurierten iBeacon-UUID und sendet über WLAN an den MQTT-Broker. In der Arduino IDE das passende ESP32-C6-Board und das ESP32-Boardpaket mit BLE-Unterstützung auswählen. `esp32_code/test/config.example.h` im selben Ordner als `config.h` kopieren und WLAN, Broker-IP, Broker-Konto und UUID eintragen. `config.h` ist in `.gitignore`; Zugangsdaten nicht veröffentlichen. Jeder ESP32 benötigt einen eindeutigen `DEVICE_NAME` aus Buchstaben, Ziffern, Bindestrich oder Unterstrich. Der Broker muss vom ESP aus erreichbar sein und Schreibzugriff unter `localization/<DEVICE_NAME>/#` erlauben. Die Verbindung ist unverschlüsselt und nur für ein vertrauenswürdiges Heimnetz gedacht.
+
+Nach jeder erfolgreichen Broker-Verbindung sendet der ESP `{"event":"connected"}` an `localization/<DEVICE_NAME>/init`. Unter `.../status` steht retained `online`; bei unerwartetem Verbindungsverlust setzt der Broker über das MQTT-Last-Will `offline`. Die Erkennung des Verbindungsabbruchs kann verzögert erfolgen. Unter `.../measurement` erscheint etwa alle fünf Sekunden `{"phone_present":true,"rssi":-67}`; nach 30 Sekunden ohne Sichtung wird `phone_present` zu `false` und `rssi` zu `null`. Die Messung ist nicht retained und QoS 0: Es gibt keine Zustellbestätigung. Die Init-Nachricht bedeutet Verbindung, nicht zwingend einen Neustart.
+
+Die Webapp abonniert `localization/+/status` und `localization/+/measurement` über das bestehende Broker-Konto. Dieses benötigt **Leserechte** auf diese Topics; reine Schreibrechte reichen nicht. Die Anzeige aktualisiert sich alle drei Sekunden. Nach 20 Sekunden ohne Messung wird diese als nicht aktuell angezeigt. Bei Verlust der Broker-Verbindung ist der Gerätestatus unbekannt; nach Wiederverbindung werden retained Statusmeldungen und neue Messungen abgewartet. Ein retained `online` ist nur der zuletzt vom Broker bekannte Status und keine unabhängige Verfügbarkeitsprüfung. Empfangene Messungen liegen nur im Arbeitsspeicher und gehen beim Neustart verloren. Nach einem Neustart erscheinen Geräte mit retained Status sofort und neue Messungen nach deren nächster Veröffentlichung. Ohne JavaScript ist die Live-Anzeige nicht verfügbar.
+
+Die LED-Steuerung ist zunächst deaktiviert (`LED_PIN -1`), weil Pin und Polarität der internen LED je nach C6-Board variieren und eine Betriebs- oder Lade-LED nicht zwingend steuerbar ist. Nach Prüfung des Schaltplans kann in `config.h` der GPIO und mit `LED_ON_LEVEL` die Polarität eingestellt werden. Für eine normale GPIO-LED: drei kurze Blinkzeichen bei MQTT-Verbindung, danach dauerhaft an bei erkanntem Handy und aus ohne Erkennung. Eine adressierbare RGB-LED benötigt eine andere Ansteuerung. Im seriellen Monitor mit 115200 Baud sind Verbindungs- und Messmeldungen sichtbar.
 
 ## Grundriss-Editor
 
