@@ -1,6 +1,14 @@
 # Homelab Localization
 
-Die Webapp zeigt den MQTT-Verbindungsstatus und aktuelle ESP32-Messungen, sendet Testnachrichten unter `localization/` und speichert den Sendeverlauf in SQLite. Fingerprinting ist noch nicht implementiert.
+Die Webapp zeigt MQTT- und ESP32-Status und bietet eine experimentelle Fingerprinting-Kalibrierung und Positionsschätzung.
+
+## Kalibrierung und Ortung
+
+Alle beteiligten ESP32 müssen mit dem aktuellen Sketch neu geflasht werden: Erst `sample_age_ms` und `sample_id` erlauben es, frische BLE-Sichtungen von wiederholt gesendeten alten RSSI-Werten zu unterscheiden. Der bisherige Status funktioniert auch mit alter Firmware, Kalibrierung und Ortung jedoch nicht. Mindestens zwei platzierte ESPs müssen frische Daten liefern.
+
+Im Bereich **Kalibrierung** einen Raum und einen vorgeschlagenen Punkt wählen. Die Abstände zur nächsten senkrechten und waagerechten Wand beziehen sich auf die im Grundriss gezeichneten Wände; oben/unten und links/rechts entsprechen der Darstellung. Die Höhe in Zentimetern einstellen, das Handy entsprechend platzieren und **30 Sekunden messen** drücken. Die Messung wird anschließend automatisch gespeichert, wenn mindestens zwei ESPs je zwei unterschiedliche frische Sichtungen geliefert haben. Der Browser muss währenddessen geöffnet bleiben; Abbruch verwirft die laufende Messung. Weitere Punkte nacheinander aufnehmen. Ein neuer Durchlauf am selben Punkt und derselben Höhe ersetzt die dortige Referenz.
+
+Das Raster hat 1 m Abstand, ist auf 200 Punkte pro Raum begrenzt und spart Punkte nahe einer Wand aus. Die Höhe ist eine Kalibrierbedingung, keine geschätzte dritte Raumkoordinate; möglichst dieselbe Höhe und Handyhaltung verwenden. Ab drei unterschiedlichen gültigen Referenzpunkten wird ein experimenteller nächster Fingerprint angezeigt, sofern ausreichend aktuelle Messungen und Ähnlichkeit vorliegen. Violette Punkte markieren ähnliche Referenzen, **keine statistische Unsicherheitsfläche**. Die Schätzung ist nicht validiert, kann springen oder falsch sein und wird bei unzureichenden Daten als unbekannt angezeigt. Die Heuristik ersetzt keinen Genauigkeitstest an unabhängigen Positionen. Werden Räume oder ESP-Platzierungen geändert, sind ältere Referenzen nicht mehr aktiv; sie bleiben in SQLite gespeichert. MQTT-Ausfall oder alte Firmware liefern keine gültige Ortung.
 
 ## ESP32-Testsketch
 

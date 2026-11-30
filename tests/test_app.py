@@ -7,6 +7,7 @@ import sys
 import tempfile
 import threading
 import unittest
+import time
 from unittest.mock import patch
 from urllib.parse import urlencode
 
@@ -90,6 +91,27 @@ class AppTests(unittest.TestCase):
                    'Cookie':'csrf=' + app.TOKEN, 'X-CSRF-Token':app.TOKEN}
         self.assertEqual(self.request('POST', '/api/floorplan', json.dumps({'revision':0,'plan':plan}), headers)[0], 200)
         self.assertEqual(json.loads(self.request('GET', '/api/floorplan')[2])['plan'], plan)
+
+    def test_calibration_session_persists_and_cancel(self):
+        plan = {'grid': .5, 'rooms': [{'name':'Raum','points':[[0,0],[3,0],[3,3],[0,3]]}],
+                'devices': [{'id':'a','name':'A','room':0,'walls':[3,0],'distances':[1,1],'point':[1,1]},
+                            {'id':'b','name':'B','room':0,'walls':[1,2],'distances':[1,1],'point':[2,2]}]}
+        headers = {'Content-Type':'application/json','Origin':'http://'+self.host,'Cookie':'csrf='+app.TOKEN,'X-CSRF-Token':app.TOKEN}
+        self.assertEqual(self.request('POST','/api/floorplan',json.dumps({'revision':0,'plan':plan}),headers)[0], 200)
+        with patch.object(app.monitor, 'snapshot', return_value={'connected':True}), patch.object(app.monitor, 'observations') as obs:
+            self.assertEqual(self.request('POST','/api/calibration/start',json.dumps({'room':0,'index':0,'height_cm':100}),headers)[0], 200)
+            self.assertEqual(self.request('POST','/api/calibration/finish','{}',headers)[0], 400)
+            with app.calibration_lock:
+                app.calibration_session['started'] = time.monotonic()-31
+                start = app.calibration_session['started']
+            obs.return_value = [('a',start+1,1,-60),('a',start+2,2,-62),('b',start+1,1,-70),('b',start+2,2,-72)]
+            self.assertEqual(self.request('POST','/api/calibration/finish','{}',headers)[0], 200)
+            data = json.loads(self.request('GET','/api/calibration')[2])
+            self.assertEqual(data['points'][0]['fingerprint']['a']['median'], -61)
+            self.assertEqual(self.request('POST','/api/calibration/start',json.dumps({'room':0,'index':1,'height_cm':100}),headers)[0], 200)
+            self.assertEqual(self.request('POST','/api/calibration/cancel','{}',headers)[0], 200)
+            self.assertEqual(self.request('POST','/api/calibration/finish','{}',headers)[0], 400)
+        self.assertEqual(self.request('POST','/api/calibration/start','{}',{})[0], 403)
 
     def test_publish_persists_and_escapes_history(self):
         with patch.object(app, 'publish') as publish:

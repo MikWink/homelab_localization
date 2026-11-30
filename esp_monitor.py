@@ -1,5 +1,6 @@
 """Live MQTT ESP observations; no measurement history is persisted."""
 import json
+from collections import deque
 import logging
 import select
 import struct
@@ -18,10 +19,12 @@ class Monitor:
         self.lock = threading.Lock()
         self.devices = {}
         self.connected = False
+        self.samples = deque(maxlen=20000)
 
     def disconnect(self):
         with self.lock:
             self.connected = False
+            self.samples.clear()
             # Retained status and measurements cannot establish current state after a gap.
             for device in self.devices.values():
                 device.update(status='unknown', measurement=None, received=None)
@@ -50,6 +53,11 @@ class Monitor:
                         return
                 elif rssi is not None:
                     return
+                age, sample_id = value.get('sample_age_ms'), value.get('sample_id')
+                if age is not None and (type(age) is not int or not 0 <= age <= 30000):
+                    return
+                if sample_id is not None and (type(sample_id) is not int or not 0 <= sample_id <= 4294967295):
+                    return
         except (ValueError, UnicodeError, TypeError):
             return
         with self.lock:
@@ -60,9 +68,20 @@ class Monitor:
                 device['status'] = value
                 if value == 'offline':
                     device.update(measurement=None, received=None)
+                    self.samples = deque((s for s in self.samples if s[0] != name), maxlen=20000)
             else:
                 device['measurement'] = {'phone_present': value['phone_present'], 'rssi': rssi}
                 device['received'] = time.monotonic()
+                if value['phone_present'] and age is not None and sample_id is not None and age <= 5000:
+                    observed = device['received'] - age / 1000
+                    self.samples.append((name, observed, sample_id, rssi))
+
+    def observations(self, since):
+        with self.lock:
+            if not self.connected:
+                return []
+            return [(name, observed, sample_id, rssi) for name, observed, sample_id, rssi in self.samples
+                    if observed >= since and self.devices.get(name, {}).get('status') != 'offline']
 
     def snapshot(self):
         with self.lock:

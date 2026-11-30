@@ -103,6 +103,9 @@ if (typeof document !== 'undefined')
   window.addEventListener('esp-update',updateDeviceTitles);
   const show = (text, error = false) => { message.textContent = text; message.classList.toggle('fp-error', error); };
   function element(tag, attrs) { const el = document.createElementNS(ns, tag); for (const [k,v] of Object.entries(attrs)) el.setAttribute(k, v); return el; }
+  let calibrationPoint=null, estimatedPosition=null;
+  window.addEventListener('calibration-point', e=>{calibrationPoint=e.detail; if(plan) render();});
+  window.addEventListener('calibration-estimate', e=>{estimatedPosition=e.detail; if(plan) render();});
   function render() {
     svg.replaceChildren();
     empty.hidden = editing || plan.rooms.length > 0;
@@ -136,6 +139,13 @@ if (typeof document !== 'undefined')
       group.addEventListener('click',e=>{if(editing && !placing && draft===null){e.stopPropagation();selectedDevice=device.id;selected=-1;render();show('ESP ausgewählt: '+device.name);}});
       svg.append(group);
     });
+    if (!editing && calibrationPoint) {
+      svg.append(element('circle',{cx:calibrationPoint[0],cy:calibrationPoint[1],r:'.15',fill:'none',stroke:'#ffc46b','stroke-width':'.06','pointer-events':'none'}));
+    }
+    if (!editing && estimatedPosition?.status==='estimated') {
+      estimatedPosition.candidates.forEach(p=>svg.append(element('circle',{cx:p[0],cy:p[1],r:'.24',fill:'#a78bfa',opacity:'.25','pointer-events':'none'})));
+      svg.append(element('circle',{cx:estimatedPosition.point[0],cy:estimatedPosition.point[1],r:'.15',fill:'#c4b5fd',stroke:'#fff','stroke-width':'.04','pointer-events':'none'}));
+    }
     if (draft && draft.length) {
       svg.append(element('polyline',{points:draft.map(p=>p.join(',')).join(' '),fill:'none',stroke:'#63e6c0','stroke-width':'.09'}));
       draft.forEach((p,i)=>svg.append(element('circle',{cx:p[0],cy:p[1],r:i===0?'.16':'.1',fill:i===0?'#63e6c0':'#fff', 'data-start':i===0?'true':'false'})));

@@ -12,6 +12,7 @@ String baseTopic;
 unsigned long lastSeen = 0, lastPublish = 0, lastAttempt = 0, lastPing = 0;
 bool phonePresent = false, everSeen = false, pingPending = false;
 int lastRssi = 0;
+uint32_t observationId = 0;
 portMUX_TYPE measurementLock = portMUX_INITIALIZER_UNLOCKED;
 
 // MQTT packets in this sketch are deliberately limited to 512 bytes.
@@ -98,7 +99,7 @@ class MyCallbacks : public BLEAdvertisedDeviceCallbacks {
       raw[12], raw[13], raw[14], raw[15], raw[16], raw[17], raw[18], raw[19]);
     if (String(TARGET_UUID).equalsIgnoreCase(uuid)) {
       portENTER_CRITICAL(&measurementLock);
-      lastSeen = millis(); lastRssi = device.getRSSI(); everSeen = true;
+      lastSeen = millis(); lastRssi = device.getRSSI(); everSeen = true; ++observationId;
       portEXIT_CRITICAL(&measurementLock);
     }
   }
@@ -145,9 +146,9 @@ void loop() {
   scanner->start(1, false);
   scanner->clearResults();
   now = millis();
-  unsigned long seen; int rssi; bool seenOnce;
+  unsigned long seen; int rssi; bool seenOnce; uint32_t sampleId;
   portENTER_CRITICAL(&measurementLock);
-  seen = lastSeen; rssi = lastRssi; seenOnce = everSeen;
+  seen = lastSeen; rssi = lastRssi; seenOnce = everSeen; sampleId = observationId;
   portEXIT_CRITICAL(&measurementLock);
   bool present = seenOnce && now - seen < 30000;
   if (present != phonePresent) {
@@ -159,7 +160,9 @@ void loop() {
   if (LED_PIN >= 0) digitalWrite(LED_PIN, present ? LED_ON_LEVEL : !LED_ON_LEVEL);
   if (mqtt.connected() && now - lastPublish >= 5000) {
     String payload = String("{\"phone_present\":") + (present ? "true" : "false") +
-      ",\"rssi\":" + (present ? String(rssi) : String("null")) + "}";
+      ",\"rssi\":" + (present ? String(rssi) : String("null")) +
+      ",\"sample_age_ms\":" + (present ? String(now - seen) : String("null")) +
+      ",\"sample_id\":" + (present ? String(sampleId) : String("null")) + "}";
     if (publish(baseTopic + "/measurement", payload)) {
       Serial.println(baseTopic + "/measurement " + payload); lastPublish = now;
     } else mqtt.stop();

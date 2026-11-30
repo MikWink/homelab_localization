@@ -4,6 +4,7 @@ from contextlib import contextmanager
 from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
+import math
 import os
 from pathlib import Path
 import secrets
@@ -11,9 +12,11 @@ import socket
 import sqlite3
 import struct
 import threading
+import time
 from urllib.parse import parse_qs, urlsplit
 import floorplan
 import esp_monitor
+import calibration
 
 DATA_DIR = Path(os.environ.get('DATA_DIR', '/data'))
 TOKEN = secrets.token_urlsafe(32)
@@ -109,6 +112,19 @@ def publish(topic, message):
 
 
 monitor = esp_monitor.Monitor(connect_mqtt, field, packet)
+calibration_lock = threading.Lock()
+calibration_session = None
+
+
+def calibration_state(db):
+    db.execute('CREATE TABLE IF NOT EXISTS floorplan (id INTEGER PRIMARY KEY CHECK(id=1), revision INTEGER NOT NULL, data TEXT NOT NULL)')
+    db.execute('CREATE TABLE IF NOT EXISTS calibration_points (plan_key TEXT NOT NULL, room INTEGER NOT NULL, x REAL NOT NULL, y REAL NOT NULL, height REAL NOT NULL, fingerprint TEXT NOT NULL, PRIMARY KEY(plan_key, room, x, y, height))')
+    row = db.execute('SELECT data FROM floorplan WHERE id=1').fetchone()
+    plan = json.loads(row[0]) if row else {'rooms': [], 'devices': []}
+    key = calibration.plan_key(plan)
+    rows = db.execute('SELECT room,x,y,height,fingerprint FROM calibration_points WHERE plan_key=?', (key,)).fetchall()
+    points = [{'room': r, 'point': [x,y], 'height_cm': h, 'fingerprint': json.loads(f)} for r,x,y,h,f in rows]
+    return plan, key, points
 
 
 def escape(value):
@@ -130,6 +146,23 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_GET(self):
+        if self.path == '/calibration.js':
+            self.respond(200, (Path(__file__).parent / 'calibration.js').read_text(), 'text/javascript; charset=utf-8')
+            return
+        if self.path == '/api/calibration':
+            try:
+                with database() as db:
+                    plan, key, points = calibration_state(db)
+                ids = [d['id'] for d in plan.get('devices', [])]
+                result = calibration.estimate(monitor.observations(time.monotonic()-20), points, ids)
+                with calibration_lock:
+                    session = dict(calibration_session) if calibration_session else None
+                if session:
+                    session['remaining'] = max(0, math.ceil(session['started']+30-time.monotonic()))
+                self.respond(200, json.dumps({'rooms': plan['rooms'], 'grids': [calibration.grid(r) for r in plan['rooms']], 'points': points, 'estimate': result, 'session': session}, ensure_ascii=False), 'application/json; charset=utf-8')
+            except (OSError, sqlite3.Error, ValueError):
+                self.respond(503, 'Kalibrierung nicht verfügbar')
+            return
         if self.path == '/api/esps':
             self.respond(200, json.dumps(monitor.snapshot(), ensure_ascii=False), 'application/json; charset=utf-8')
             return
@@ -177,12 +210,15 @@ class Handler(BaseHTTPRequestHandler):
         <div class="layout"><div id="floorplan" data-token="{TOKEN}"><p class="muted">Zum Anzeigen und Bearbeiten des Grundrisses JavaScript aktivieren.</p></div><script src="/floorplan.js" defer></script>
         <div class="stack"><section><div class="eyebrow">Verbindung</div><h2>Systemstatus</h2><div class="status"><i class="light online"></i> Webapp <span>Aktiv</span></div><div class="status"><i class="light {mqtt_class}"></i> MQTT <span>{status}</span></div><small>MQTT-Verbindung wird beim Laden der Seite geprüft.</small></section>
         <section><div class="eyebrow">Sensoren</div><h2>ESP32</h2><small id="esp-connection">MQTT-Empfang wird geprüft …</small><div id="esp-list"><p class="muted">Keine Daten</p></div><small>Messwerte sind nach 20 Sekunden ohne Empfang nicht mehr aktuell.</small><script src="/esp_monitor.js" defer></script></section>
-        <section><div class="eyebrow">Fingerprinting</div><h2>Kalibrierung</h2><p class="muted">Zonen und Kalibrierpunkte werden vorbereitet. Es liegen noch keine Messungen vor.</p><span class="badge">Noch nicht verfügbar</span></section></div></div>
+        <section id="calibration" data-token="{TOKEN}"><div class="eyebrow">Fingerprinting</div><h2>Kalibrierung</h2><p>Raum und vorgeschlagenen Messpunkt wählen. Handy an der angegebenen Stelle positionieren und Messung starten.</p><label for="cal-room">Raum</label><select id="cal-room"></select><label for="cal-height">Höhe des Handys über Boden (cm)</label><input id="cal-height" type="number" min="0" max="300" value="100"><label for="cal-point">Messpunkt</label><select id="cal-point"></select><p id="cal-instructions"></p><button id="cal-start" type="button">30 Sekunden messen</button><button id="cal-cancel" type="button">Messung abbrechen</button><p id="cal-status" aria-live="polite"></p><p id="cal-estimate"></p><small>Experimentell: Ähnliche Referenzpunkte sind kein verlässlicher Fehlerbereich.</small><script src="/calibration.js" defer></script></section></div></div>
         <details><summary>MQTT-Testnachricht senden</summary><p class="muted">Nur Topics unter <code>localization/</code> sind erlaubt.</p><form method="post" action="/publish"><input type="hidden" name="csrf" value="{TOKEN}"><label for="topic">Topic</label><input id="topic" name="topic" value="localization/test" maxlength="256" required><label for="message">Nachricht</label><textarea id="message" name="message" rows="4" maxlength="4096"></textarea><button type="submit">Nachricht senden</button></form><p><small>QoS 0: Das Senden bestätigt weder die Annahme durch den Broker noch die Verarbeitung durch Home Assistant.</small></p></details>
         <details><summary>Letzte Sendeversuche</summary><p><small>Letzte 100 Einträge; Zeiten in UTC. Nachrichten werden ohne automatisches Ablaufdatum gespeichert.</small></p><div class="table"><table><thead><tr><th>Zeit (UTC)</th><th>Topic</th><th>Nachricht</th><th>Ergebnis</th></tr></thead><tbody>{entries}</tbody></table></div></details></main></body></html>'''
         self.respond(200, body, headers=[('Set-Cookie', f'csrf={TOKEN}; HttpOnly; SameSite=Strict; Path=/')])
 
     def do_POST(self):
+        if self.path in ('/api/calibration/start', '/api/calibration/finish', '/api/calibration/cancel'):
+            self.calibration_action()
+            return
         if self.path == '/api/floorplan':
             self.save_floorplan()
             return
@@ -226,6 +262,69 @@ class Handler(BaseHTTPRequestHandler):
             self.respond(503, 'History database unavailable; check history before retrying.')
             return
         self.respond(303, '', headers=[('Location', '/')])
+
+    def calibration_action(self):
+        global calibration_session
+        origin = urlsplit(self.headers.get('Origin', ''))
+        cookie = SimpleCookie(self.headers.get('Cookie', ''))
+        if (origin.scheme not in ('http', 'https') or origin.netloc != self.headers.get('Host', '') or
+                not cookie.get('csrf') or not secrets.compare_digest(cookie['csrf'].value, TOKEN) or
+                not secrets.compare_digest(self.headers.get('X-CSRF-Token', ''), TOKEN) or
+                self.headers.get('Content-Type', '').split(';')[0] != 'application/json'):
+            self.send_error(403)
+            return
+        try:
+            length = int(self.headers.get('Content-Length', '0'))
+            if not 0 < length <= 2048:
+                raise ValueError('Ungültige Anfrage')
+            data = json.loads(self.rfile.read(length))
+            if not isinstance(data, dict):
+                raise ValueError('Ungültige Anfrage')
+            with calibration_lock:
+                if self.path.endswith('/cancel'):
+                    calibration_session = None
+                    self.respond(200, '{}', 'application/json')
+                    return
+                with database() as db:
+                    plan, key, _ = calibration_state(db)
+                    ids = [d['id'] for d in plan.get('devices', [])]
+                    if self.path.endswith('/start'):
+                        if calibration_session and time.monotonic() - calibration_session['started'] < 120:
+                            raise ValueError('Eine Messung läuft bereits.')
+                        room, index, height = data.get('room'), data.get('index'), data.get('height_cm')
+                        if type(room) is not int or not 0 <= room < len(plan['rooms']) or type(index) is not int:
+                            raise ValueError('Ungültiger Raum oder Messpunkt.')
+                        grid = calibration.grid(plan['rooms'][room])
+                        if not 0 <= index < len(grid) or type(height) not in (int, float) or not 0 <= height <= 300:
+                            raise ValueError('Ungültiger Messpunkt oder Höhe.')
+                        if len(ids) < calibration.MIN_DEVICES or not monitor.snapshot()['connected']:
+                            raise ValueError('Mindestens zwei platzierte ESPs und eine MQTT-Verbindung werden benötigt.')
+                        calibration_session = {'room': room, 'point': grid[index]['point'], 'height_cm': height,
+                                               'started': time.monotonic(), 'key': key}
+                        self.respond(200, '{}', 'application/json')
+                        return
+                    session = calibration_session
+                    if not session or session['key'] != key:
+                        calibration_session = None
+                        raise ValueError('Messung fehlt oder der Grundriss wurde geändert.')
+                    if time.monotonic() - session['started'] < 30:
+                        raise ValueError('Die Messung läuft noch.')
+                    if time.monotonic() - session['started'] > 120:
+                        calibration_session = None
+                        raise ValueError('Messung abgelaufen; bitte erneut starten.')
+                    observations = [o for o in monitor.observations(session['started']) if o[1] <= session['started'] + 30]
+                    fingerprint = calibration.fingerprints(observations, ids)
+                    calibration_session = None
+                    if len(fingerprint) < calibration.MIN_DEVICES:
+                        raise ValueError('Zu wenige frische BLE-Sichtungen. Prüfe die ESP-Firmware und wiederhole die Messung.')
+                    db.execute('INSERT OR REPLACE INTO calibration_points VALUES (?,?,?,?,?,?)',
+                               (key, session['room'], *session['point'], session['height_cm'], json.dumps(fingerprint)))
+                    db.commit()
+                    self.respond(200, json.dumps({'fingerprint': fingerprint}), 'application/json')
+        except (ValueError, UnicodeError, KeyError) as exc:
+            self.respond(400, str(exc), 'text/plain; charset=utf-8')
+        except (OSError, sqlite3.Error):
+            self.respond(503, 'Kalibrierung nicht verfügbar')
 
     def save_floorplan(self):
         origin = self.headers.get('Origin', '')
