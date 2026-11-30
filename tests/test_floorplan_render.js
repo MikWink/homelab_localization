@@ -1,6 +1,6 @@
 'use strict';
 const assert = require('node:assert/strict');
-const {roomLabelBounds, nextWallPoint, canCloseRoom} = require('../floorplan.js');
+const {roomLabelBounds, nextWallPoint, canCloseRoom, deviceFromDistances} = require('../floorplan.js');
 assert.deepEqual(roomLabelBounds([[0,0],[4,0],[4,4],[0,4]]), {x:2,y:2,width:4,height:4});
 assert.deepEqual(roomLabelBounds([[0,0],[4,0],[4,2],[4,4],[0,4]]), {x:2,y:2,width:4,height:4});
 assert.deepEqual(roomLabelBounds([[0,0],[4,0],[4,1],[1,1],[1,4],[0,4]]), {x:2,y:.5,width:4,height:1});
@@ -15,3 +15,8 @@ assert.equal(canCloseRoom([[1,1],[4,1],[4,3],[1,3]]), true);
 assert.equal(canCloseRoom([[1,1],[4,1],[4,3],[2,3]]), false);
 assert.equal(canCloseRoom([[1,1],[4,1],[4,3]]), false);
 console.log('Wall geometry: OK');
+const rectangle = [[0,0],[4,0],[4,3],[0,3]];
+assert.deepEqual(deviceFromDistances(rectangle, [1,.6], [100,50]), {point:[1,.5],walls:[3,0],distances:[1,.5]});
+assert.throws(() => deviceFromDistances(rectangle, [1,.6], [350,50]), /nächsten/);
+assert.throws(() => deviceFromDistances(rectangle, [1,.6], [0,50]), /größer/);
+console.log('ESP placement geometry: OK');

@@ -16,6 +16,12 @@ Die LED-Steuerung ist zunächst deaktiviert (`LED_PIN -1`), weil Pin und Polarit
 
 Im Dashboard **„Grundriss bearbeiten“** wählen, um den bildschirmfüllenden Editor zu öffnen. Mit **„+ Raum zeichnen“** beginnen und die erste Ecke frei auf der Zeichenfläche anklicken. Für jede Wand in ihre Richtung klicken und im Dialog die Länge in Zentimetern eingeben. Aufeinanderfolgende Wände müssen rechtwinklig zueinander stehen. Zum Schließen die erste Ecke anklicken: Wenn eine rechtwinklige Verbindung möglich ist, wird die letzte Wand automatisch ergänzt und der Raumname abgefragt. Benachbarte Räume dürfen gemeinsame Wände haben, sich aber nicht überlappen. Änderungen müssen ausdrücklich gespeichert werden; Speichern oder Verwerfen führt zurück zum Dashboard. Räume können ausgewählt und gelöscht werden; zum Ändern ihrer Form müssen sie derzeit gelöscht und neu gezeichnet werden.
 
+### ESPs im Grundriss
+
+Im Editor einen Raum anklicken und **„+ ESP platzieren“** wählen. Ungefähr auf die Position im Raum klicken, den MQTT-Gerätenamen (z. B. `esp-küche`) und einen Anzeigenamen eingeben. Der MQTT-Name muss exakt dem Topic unter `localization/` entsprechen; er verknüpft die Position mit den Live-Messungen. Danach die Abstände in Zentimetern zur jeweils nächsten senkrechten und waagerechten Wand eingeben. Die Position muss im Raum bleiben und die Wände müssen dort weiterhin die nächsten ihrer jeweiligen Richtung sein. Anschließend **„Änderungen speichern“** wählen. Der Anzeigename erscheint auch in der ESP-Statusliste. Über dem Punkt zeigen Hover bzw. Tastaturfokus die aktuellen Status- und Messdaten. Zum Umpositionieren den ESP im Editor auswählen, entfernen und erneut platzieren. Beim Löschen eines Raums werden seine ESP-Platzierungen mitgelöscht; MQTT-Geräte selbst bleiben unverändert.
+
+ESP-Platzierungen werden zusammen mit dem Grundriss versioniert und gespeichert. Ältere Grundrisse ohne Platzierungen bleiben lesbar. Ältere App-Versionen können Grundrisse mit ESP-Platzierungen jedoch möglicherweise nicht mehr speichern; vor einem Rollback die Datenbank sichern.
+
 Die Zeichenfläche umfasst aktuell 20 × 15 Meter und lässt sich nicht verschieben oder zoomen. Der Grundriss liegt in der bestehenden SQLite-Datenbank im Docker-Volume und überlebt Container-Updates. Bei gleichzeitiger Bearbeitung erkennt die App konkurrierende Speichervorgänge; in diesem Fall die Seite neu laden. Zonen, ESP-Standorte und Kalibrierpunkte sind noch nicht implementiert.
 
 ## MQTT einrichten

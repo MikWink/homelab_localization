@@ -7,6 +7,18 @@ def room(name, points):
 
 
 class FloorplanTests(unittest.TestCase):
+    def test_device_placement_and_old_plans(self):
+        plan = {'grid': .5, 'rooms': [room('Wohnzimmer', [[0,0],[4,0],[4,3],[0,3]])],
+                'devices': [{'id': 'esp-küche', 'name': 'Küche', 'room': 0, 'walls': [3,0],
+                             'distances': [1, .5], 'point': [1, .5]}]}
+        self.assertEqual(floorplan.validate(plan), plan)
+        for change in ({'point': [3, .5]}, {'distances': [2, .5]}, {'room': 1}, {'id': 'bad/part'}, {'walls': [1,0], 'distances': [3,.5]}):
+            bad = {**plan, 'devices': [{**plan['devices'][0], **change}]}
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                floorplan.validate(bad)
+        with self.assertRaises(ValueError):
+            floorplan.validate({**plan, 'devices': plan['devices'] * 2})
+
     def test_adjacent_and_concave_rooms(self):
         plan = {'grid': .5, 'rooms': [room('L', [[0,0],[4,0],[4,2],[2,2],[2,4],[0,4]]), room('Next', [[4,0],[6,0],[6,2],[4,2]])]}
         self.assertEqual(floorplan.validate(plan), plan)

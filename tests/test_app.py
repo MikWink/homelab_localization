@@ -83,6 +83,14 @@ class AppTests(unittest.TestCase):
         self.assertEqual(self.request('POST', '/api/floorplan', payload, {**headers, 'Origin': 'http://evil.example'})[0], 403)
         self.assertEqual(self.request('GET', '/floorplan.js')[0], 200)
 
+    def test_floorplan_device_persists(self):
+        plan = {'grid': .5, 'rooms': [{'name': 'Küche', 'points': [[0,0],[4,0],[4,3],[0,3]]}],
+                'devices': [{'id':'esp-küche', 'name':'Küche ESP', 'room':0, 'walls':[3,0], 'distances':[1,.5], 'point':[1,.5]}]}
+        headers = {'Content-Type':'application/json', 'Origin':'http://' + self.host,
+                   'Cookie':'csrf=' + app.TOKEN, 'X-CSRF-Token':app.TOKEN}
+        self.assertEqual(self.request('POST', '/api/floorplan', json.dumps({'revision':0,'plan':plan}), headers)[0], 200)
+        self.assertEqual(json.loads(self.request('GET', '/api/floorplan')[2])['plan'], plan)
+
     def test_publish_persists_and_escapes_history(self):
         with patch.object(app, 'publish') as publish:
             self.assertEqual(self.post(message='<script>alert(1)</script>')[0], 303)

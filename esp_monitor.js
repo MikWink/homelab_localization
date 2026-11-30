@@ -10,11 +10,9 @@ function text(tag, content, className) {
   return element;
 }
 
-async function refreshEsp() {
-  try {
-    const response = await fetch('/api/esps', {cache: 'no-store'});
-    if (!response.ok) throw new Error('API unavailable');
-    const data = await response.json();
+function renderEsp(data) {
+    window.espSnapshot = data;
+    window.dispatchEvent(new Event('esp-update'));
     espConnection.textContent = data.connected ? 'MQTT-Empfang verbunden' : 'MQTT-Empfang nicht verbunden';
     espList.replaceChildren();
     if (!data.devices.length) {
@@ -28,7 +26,7 @@ async function refreshEsp() {
       heading.className = 'status';
       const light = document.createElement('i');
       light.className = 'light ' + (device.status === 'online' ? 'online' : device.status === 'offline' ? 'offline' : 'unknown');
-      heading.append(light, text('strong', device.name), text('span', device.status === 'online' ? 'Online' : device.status === 'offline' ? 'Offline' : 'Unbekannt'));
+      heading.append(light, text('strong', window.floorplanAliases?.[device.name] || device.name), text('span', device.status === 'online' ? 'Online' : device.status === 'offline' ? 'Offline' : 'Unbekannt'));
       row.append(heading);
       const measurement = device.measurement;
       const description = !measurement ? 'Keine aktuelle Messung' : measurement.phone_present
@@ -36,7 +34,17 @@ async function refreshEsp() {
       row.append(text('p', description + (measurement ? ` · vor ${device.age_seconds} s` : ''), 'muted'));
       espList.append(row);
     }
+}
+window.addEventListener('floorplan-aliases', () => { if (window.espSnapshot) renderEsp(window.espSnapshot); });
+async function refreshEsp() {
+  try {
+    const response = await fetch('/api/esps', {cache: 'no-store'});
+    if (!response.ok) throw new Error('API unavailable');
+    const data = await response.json();
+    renderEsp(data);
   } catch (_) {
+    window.espSnapshot = {connected:false,devices:[]};
+    window.dispatchEvent(new Event('esp-update'));
     espConnection.textContent = 'ESP-Daten nicht erreichbar';
     espList.replaceChildren(text('p', 'Keine aktuellen Daten verfügbar.', 'muted'));
   }

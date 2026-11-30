@@ -13,7 +13,7 @@ def inside(poly, x, y):
 
 
 def validate(plan):
-    if not isinstance(plan, dict) or set(plan) != {'grid', 'rooms'}:
+    if not isinstance(plan, dict) or set(plan) not in ({'grid', 'rooms'}, {'grid', 'rooms', 'devices'}):
         raise ValueError('Ungültiger Grundriss')
     grid, rooms = plan['grid'], plan['rooms']
     if isinstance(grid, bool) or not isinstance(grid, (int, float)) or not math.isfinite(grid) or not 0.1 <= grid <= 5:
@@ -60,4 +60,40 @@ def validate(plan):
                 for y1, y2 in zip(ys, ys[1:]):
                     if inside(a, (x1+x2)/2, (y1+y2)/2) and inside(b, (x1+x2)/2, (y1+y2)/2):
                         raise ValueError('Räume dürfen sich nicht überlappen')
+    devices = plan.get('devices', [])
+    if not isinstance(devices, list) or len(devices) > 256:
+        raise ValueError('Höchstens 256 ESPs sind erlaubt')
+    ids = set()
+    for device in devices:
+        if not isinstance(device, dict) or set(device) != {'id', 'name', 'room', 'walls', 'distances', 'point'}:
+            raise ValueError('Ungültige ESP-Platzierung')
+        device_id, name, room = device['id'], device['name'], device['room']
+        if (not isinstance(device_id, str) or not device_id.strip() or len(device_id.encode('utf-8')) > 128
+                or any(c in device_id for c in '/+#\x00') or device_id in ids
+                or not isinstance(name, str) or not name.strip() or len(name) > 80
+                or type(room) is not int or not 0 <= room < len(rooms)):
+            raise ValueError('Ungültiger oder doppelter ESP-Name oder Raum')
+        ids.add(device_id)
+        walls, distances, point = device['walls'], device['distances'], device['point']
+        poly = rooms[room]['points']
+        if (not isinstance(walls, list) or len(walls) != 2 or
+                any(type(i) is not int or not 0 <= i < len(poly) for i in walls) or
+                not isinstance(distances, list) or len(distances) != 2 or
+                not isinstance(point, list) or len(point) != 2 or
+                any(isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v) or v < 0 or v > 100 for v in distances + point)):
+            raise ValueError('Ungültige ESP-Wände oder Abstände')
+        x, y = point
+        if not inside(poly, x, y):
+            raise ValueError('ESP muss innerhalb des Raums liegen')
+        for axis, index in enumerate(walls):
+            a, b = poly[index], poly[(index + 1) % len(poly)]
+            # First wall is vertical (x distance), second horizontal (y distance).
+            if a[axis] != b[axis] or not min(a[1-axis], b[1-axis]) <= point[1-axis] <= max(a[1-axis], b[1-axis]):
+                raise ValueError('ESP-Wand liegt nicht gegenüber der Position')
+            if not math.isclose(abs(point[axis] - a[axis]), distances[axis], abs_tol=1e-6):
+                raise ValueError('ESP-Abstand stimmt nicht mit der Position überein')
+            for c, d in zip(poly, poly[1:] + poly[:1]):
+                if c[axis] == d[axis] and min(c[1-axis], d[1-axis]) <= point[1-axis] <= max(c[1-axis], d[1-axis]):
+                    if abs(point[axis] - c[axis]) + 1e-6 < distances[axis]:
+                        raise ValueError('ESP-Wände müssen die jeweils nächsten Wände sein')
     return plan
