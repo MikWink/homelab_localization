@@ -72,6 +72,8 @@ class Monitor:
             else:
                 device['measurement'] = {'phone_present': value['phone_present'], 'rssi': rssi}
                 device['received'] = time.monotonic()
+                if not value['phone_present']:
+                    self.samples = deque((s for s in self.samples if s[0] != name), maxlen=20000)
                 if value['phone_present'] and age is not None and sample_id is not None and age <= 5000:
                     observed = device['received'] - age / 1000
                     self.samples.append((name, observed, sample_id, rssi))

@@ -10,6 +10,14 @@ import esp_monitor
 
 
 class MonitorTests(unittest.TestCase):
+    def test_phone_absent_clears_previous_observations(self):
+        mon = esp_monitor.Monitor(None, None, None)
+        mon.connected = True
+        mon.update('localization/a/measurement', b'{"phone_present":true,"rssi":-60,"sample_age_ms":0,"sample_id":1}')
+        self.assertEqual(len(mon.observations(0)), 1)
+        mon.update('localization/a/measurement', b'{"phone_present":false,"rssi":null}')
+        self.assertEqual(mon.observations(0), [])
+
     def setUp(self):
         self.monitor = esp_monitor.Monitor(app.connect_mqtt, app.field, app.packet)
         self.monitor.connected = True

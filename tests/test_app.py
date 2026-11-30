@@ -51,7 +51,8 @@ class AppTests(unittest.TestCase):
             status, headers, body = self.request('GET', '/')
         self.assertEqual(status, 200)
         self.assertIn('Unavailable or not configured', body)
-        self.assertIn('id="floorplan"', body)
+        self.assertIn('id="proximity"', body)
+        self.assertNotIn('id="floorplan"', body)
         self.assertIn('Keine Daten', body)
         self.assertIn('class="light offline"', body)
         self.assertIn('SameSite=Strict', headers['Set-Cookie'])
@@ -71,6 +72,18 @@ class AppTests(unittest.TestCase):
         self.assertIn('application/json', headers['Content-Type'])
         self.assertEqual(json.loads(body)['devices'][0]['name'], 'esp-küche')
         self.assertEqual(self.request('GET', '/esp_monitor.js')[0], 200)
+
+    def test_proximity_config_persistence_and_conflict(self):
+        headers = {'Content-Type':'application/json','Origin':'http://'+self.host,'Cookie':'csrf='+app.TOKEN,'X-CSRF-Token':app.TOKEN}
+        areas = [{'name':'Desk','device':'esp-desk','threshold':-65}]
+        payload = json.dumps({'revision':0,'areas':areas})
+        self.assertEqual(self.request('POST','/api/proximity',payload,headers)[0],200)
+        self.assertEqual(self.request('POST','/api/proximity',payload,headers)[0],409)
+        self.assertEqual(self.request('POST','/api/proximity',payload,{**headers,'Origin':'http://evil.example'})[0],403)
+        data=json.loads(self.request('GET','/api/proximity')[2])
+        self.assertEqual(data['areas'][0]['device'],'esp-desk')
+        self.assertEqual(data['position']['state'],'unknown')
+        self.assertEqual(self.request('GET','/proximity.js')[0],200)
 
     def test_floorplan_persistence_conflict_and_csrf(self):
         plan = {'grid': 0.5, 'rooms': [{'name': 'Wohnzimmer', 'points': [[0,0],[4,0],[4,3],[0,3]]}]}

@@ -1,14 +1,21 @@
 # Homelab Localization
 
-Die Webapp zeigt MQTT- und ESP32-Status und bietet eine experimentelle Fingerprinting-Kalibrierung und Positionsschätzung.
+Die Webapp ordnet ESP32-Sensoren Bereichen zu und veröffentlicht eine schwellenbasierte Näherungserkennung per MQTT. Grundriss und Kalibrierung werden nicht mehr im Dashboard verwendet; bestehende SQLite-Daten bleiben unverändert.
 
-## Kalibrierung und Ortung
+## Bereiche und MQTT-Position
 
-Alle beteiligten ESP32 müssen mit dem aktuellen Sketch neu geflasht werden: Erst `sample_age_ms` und `sample_id` erlauben es, frische BLE-Sichtungen von wiederholt gesendeten alten RSSI-Werten zu unterscheiden. Der bisherige Status funktioniert auch mit alter Firmware, Kalibrierung und Ortung jedoch nicht. Mindestens zwei platzierte ESPs müssen frische Daten liefern.
+Im Dashboard unter **Areas** einen Bereichsnamen, den exakten ESP-MQTT-Namen (z. B. `esp-wohnzimmer`) und einen RSSI-Schwellenwert in dBm speichern. Jeder Bereich benötigt einen eigenen ESP; vorhandene Bereiche können bearbeitet oder entfernt werden. `-65` bedeutet: Werte **größer oder gleich -65 dBm** aktivieren den Bereich (beispielsweise -60, nicht -70). Die Schwelle muss vor Ort getestet werden; RSSI schwankt und ist keine genaue Entfernung. Es gibt aktuell keine Hysterese, daher kann der Zustand nahe der Schwelle wechseln.
 
-Im Bereich **Kalibrierung** einen Raum und einen vorgeschlagenen Punkt wählen. Die Abstände zur nächsten senkrechten und waagerechten Wand beziehen sich auf die im Grundriss gezeichneten Wände; oben/unten und links/rechts entsprechen der Darstellung. Die Höhe in Zentimetern einstellen, das Handy entsprechend platzieren und **30 Sekunden messen** drücken. Die Messung wird anschließend automatisch gespeichert, wenn mindestens zwei ESPs je zwei unterschiedliche frische Sichtungen geliefert haben. Der Browser muss währenddessen geöffnet bleiben; Abbruch verwirft die laufende Messung. Weitere Punkte nacheinander aufnehmen. Ein neuer Durchlauf am selben Punkt und derselben Höhe ersetzt die dortige Referenz.
+Die Webapp veröffentlicht bei Änderungen und mindestens alle 10 Sekunden auf `localization/position` als JSON, QoS 0 und **nicht retained**:
 
-Das Raster hat 1 m Abstand, ist auf 200 Punkte pro Raum begrenzt und spart Punkte nahe einer Wand aus. Die Höhe ist eine Kalibrierbedingung, keine geschätzte dritte Raumkoordinate; möglichst dieselbe Höhe und Handyhaltung verwenden. Ab drei unterschiedlichen gültigen Referenzpunkten pro Raum wird eine experimentelle Position auf einem feinen internen Raster geschätzt: RSSI-Werte werden aus den Referenzpunkten räumlich interpoliert und mit frischen Messungen verglichen. Die Position kann zwischen Referenzpunkten liegen; außerhalb der Referenzabdeckung ist sie extrapoliert und besonders unsicher. Der violette Punkt ist keine statistische Unsicherheitsfläche. Die Schätzung ist nicht validiert, kann springen oder falsch sein und wird bei unzureichenden Daten als unbekannt angezeigt. Die Heuristik ersetzt keinen Genauigkeitstest an unabhängigen Positionen. Werden Räume oder ESP-Platzierungen geändert, sind ältere Referenzen nicht mehr aktiv; sie bleiben in SQLite gespeichert. MQTT-Ausfall oder alte Firmware liefern keine gültige Ortung.
+- `{"state":"area","area":"Desk","areas":["Desk"]}`: genau ein Bereich aktiv und alle konfigurierten Sensoren auswertbar.
+- `{"state":"ambiguous","area":null,"areas":["Desk","Bed"]}`: mehrere Bereiche gleichzeitig aktiv.
+- `{"state":"none","area":null,"areas":[]}`: alle Sensoren auswertbar, keiner aktiv.
+- `{"state":"unknown","area":null,"areas":[]}`: keine Konfiguration oder mindestens ein Sensor unbekannt. `areas` kann dabei bereits aktive Bereiche enthalten.
+
+Nur Sichtungen mit `sample_age_ms` und `sample_id` aus der aktuellen ESP-Firmware werden ausgewertet; BLE-Sichtungen sind maximal 15 Sekunden aktuell. Ohne aktuelle Sichtung ist der Zustand unbekannt, **nicht** automatisch inaktiv. MQTT-Ausfall, ESP offline und fehlende Statusmeldungen führen ebenfalls zu unbekannt. Das alte `phone_present`-Timeout allein belegt keine aktuelle RSSI-Messung. Die Konfiguration wird in SQLite im bestehenden Datenvolume gespeichert; das MQTT-Konto der Webapp braucht Lesezugriff auf ESP-Topics und Schreibzugriff auf `localization/position`.
+
+Der Sender läuft im Webapp-Prozess, auch ohne geöffneten Browser. Wenn Broker oder App ausfallen, kann keine `unknown`-Nachricht garantiert zugestellt werden. Empfänger müssen deshalb selbst einen Timeout verwenden (z. B. 30 Sekunden seit der letzten Nachricht), um alte Zustände zu verwerfen. QoS 0 bestätigt keine Brokerannahme; Fehlversuche werden erneut versucht. Beim Start kann zunächst `unknown` erscheinen. Das Topic ist nicht retained; alte retained Nachrichten einer früheren Anwendung werden dadurch nicht automatisch gelöscht.
 
 ## ESP32-Testsketch
 
