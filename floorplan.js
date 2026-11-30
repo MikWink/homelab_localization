@@ -58,11 +58,11 @@ if (typeof document !== 'undefined')
   <div class="fp-editor-card"><div class="fp-toolbar"><button id="fp-edit" type="button">⚙ Grundriss bearbeiten</button><span id="fp-state" class="badge">Ansicht</span></div>
   <svg class="fp-canvas" viewBox="0 0 20 15" role="img" aria-label="Grundriss"></svg>
   <div class="fp-empty" hidden>Noch kein Grundriss. Wähle „Grundriss bearbeiten“, um Räume zu zeichnen.</div>
-  <p class="fp-hint" hidden>Zeichenfläche: 20 × 15 m. Erste Ecke anklicken, Wandlänge in cm eingeben und für jede Wand in ihre Richtung klicken. Aufeinanderfolgende Wände stehen im 90°-Winkel.</p>
-  <div id="fp-controls" hidden><div class="fp-toolbar"><label>Raster (Meter)<input id="fp-grid" type="number" min="0.1" max="5" step="0.1"></label><button class="fp-secondary" id="fp-new" type="button">+ Raum zeichnen</button><label>Wandlänge (cm)<input id="fp-length" type="number" min="0.01" max="2000" step="any" value="100"></label><button class="fp-secondary" id="fp-close" type="button">Raum schließen</button><button class="fp-secondary" id="fp-undo" type="button">Letzte Ecke zurück</button><button class="fp-danger" id="fp-delete" type="button">Raum löschen</button><button id="fp-save" type="button">Änderungen speichern</button><button class="fp-secondary" id="fp-cancel" type="button">Verwerfen</button></div><div class="fp-list" id="fp-list"></div></div><p class="fp-message" aria-live="polite"></p></div>`;
+  <p class="fp-hint" hidden>Zeichenfläche: 20 × 15 m. Erste Ecke anklicken, dann für jede Wand in ihre Richtung klicken und die Länge in cm eingeben. Zum Schließen die erste Ecke anklicken. Wände stehen im 90°-Winkel.</p>
+  <div id="fp-controls" hidden><div class="fp-toolbar"><button class="fp-secondary" id="fp-new" type="button">+ Raum zeichnen</button><button class="fp-secondary" id="fp-undo" type="button">Letzte Ecke zurück</button><button class="fp-danger" id="fp-delete" type="button">Raum löschen</button><button id="fp-save" type="button">Änderungen speichern</button><button class="fp-secondary" id="fp-cancel" type="button">Verwerfen</button></div><div class="fp-list" id="fp-list"></div></div><p class="fp-message" aria-live="polite"></p></div>`;
   const svg = root.querySelector('svg'), controls = root.querySelector('#fp-controls');
   const state = root.querySelector('#fp-state'), message = root.querySelector('.fp-message');
-  const grid = root.querySelector('#fp-grid'), list = root.querySelector('#fp-list'), length = root.querySelector('#fp-length');
+  const list = root.querySelector('#fp-list');
   const card = root.querySelector('.fp-editor-card'), hint = root.querySelector('.fp-hint'), empty = root.querySelector('.fp-empty');
   function setEditing(value) { editing=value; controls.hidden=!value; hint.hidden=!value; svg.classList.toggle('edit', value); card.classList.toggle('editing', value); document.body.classList.toggle('fp-editing', value); state.textContent=value?'Bearbeiten':'Ansicht'; }
   let plan, revision, editing = false, selected = -1, draft = null, dirty = false;
@@ -72,11 +72,8 @@ if (typeof document !== 'undefined')
     svg.replaceChildren();
     empty.hidden = editing || plan.rooms.length > 0;
     svg.toggleAttribute('hidden', !editing && !plan.rooms.length);
-    const step = Number(grid.value) || plan.grid;
     if (editing) {
       svg.setAttribute('viewBox', '0 0 20 15');
-      for (let x=0; x<=20.00001; x+=step) svg.append(element('line',{x1:x,y1:0,x2:x,y2:15,stroke:'#25344b','stroke-width':'.015'}));
-      for (let y=0; y<=15.00001; y+=step) svg.append(element('line',{x1:0,y1:y,x2:20,y2:y,stroke:'#25344b','stroke-width':'.015'}));
     } else if (plan.rooms.length) {
       const points = plan.rooms.flatMap(room => room.points);
       const xs = points.map(p => p[0]), ys = points.map(p => p[1]);
@@ -99,44 +96,42 @@ if (typeof document !== 'undefined')
     });
     if (draft && draft.length) {
       svg.append(element('polyline',{points:draft.map(p=>p.join(',')).join(' '),fill:'none',stroke:'#63e6c0','stroke-width':'.09'}));
-      draft.forEach((p,i)=>svg.append(element('circle',{cx:p[0],cy:p[1],r:i===0?'.16':'.1',fill:i===0?'#63e6c0':'#fff'})));
+      draft.forEach((p,i)=>svg.append(element('circle',{cx:p[0],cy:p[1],r:i===0?'.16':'.1',fill:i===0?'#63e6c0':'#fff', 'data-start':i===0?'true':'false'})));
     }
     list.replaceChildren();
     plan.rooms.forEach((room,i)=>{const b=document.createElement('button');b.type='button';b.className='fp-secondary';b.textContent=room.name;b.addEventListener('click',()=>{selected=i;draft=null;render();show('Raum ausgewählt: '+room.name);});list.append(b);});
   }
   async function load() {
     const res=await fetch('/api/floorplan'); if(!res.ok) throw new Error('Grundriss konnte nicht geladen werden.');
-    const data=await res.json();plan=data.plan;revision=data.revision;grid.value=plan.grid;selected=-1;draft=null;dirty=false;render();
+    const data=await res.json();plan=data.plan;revision=data.revision;selected=-1;draft=null;dirty=false;render();
   }
   root.querySelector('#fp-edit').onclick=()=>{setEditing(true);render();show('„Raum zeichnen“ wählen, dann die erste Ecke anklicken.');};
-  root.querySelector('#fp-new').onclick=()=>{selected=-1;draft=[];render();show('Erste Ecke auf dem Raster auswählen.');};
+  root.querySelector('#fp-new').onclick=()=>{selected=-1;draft=[];render();show('Erste Ecke auf der Zeichenfläche auswählen.');};
   root.querySelector('#fp-undo').onclick=()=>{if(draft && draft.length){draft.pop();render();}};
   root.querySelector('#fp-delete').onclick=()=>{if(selected<0){show('Wähle zuerst einen Raum.',true);return;} if(confirm('Raum „'+plan.rooms[selected].name+'“ aus dem Entwurf löschen?')){plan.rooms.splice(selected,1);selected=-1;dirty=true;render();show('Raum im Entwurf gelöscht. Zum Übernehmen speichern.');}};
   root.querySelector('#fp-cancel').onclick=async()=>{if((dirty || (draft && draft.length))&&!confirm('Ungespeicherte Änderungen verwerfen?'))return;try{await load();setEditing(false);render();show('');}catch(e){show(e.message,true);}};
-  grid.addEventListener('change',()=>{const value=Number(grid.value);if(!Number.isFinite(value)||value<.1||value>5){grid.value=plan.grid;show('Rasterweite muss zwischen 0,1 und 5 Metern liegen.',true);return;}plan.grid=value;dirty=true;render();show('Raster geändert; bestehende Raummaße bleiben unverändert.');});
-  root.querySelector('#fp-close').onclick=()=>{
-    if (!draft || !canCloseRoom(draft)) { show('Der Raum lässt sich noch nicht mit einer rechtwinkligen Wand zur ersten Ecke schließen.',true); return; }
-    const first=draft[0], last=draft[draft.length-1];
-    const closingCm=Math.round((Math.abs(first[0]-last[0])+Math.abs(first[1]-last[1]))*10000)/100;
-    if (!confirm(`Die letzte Wand ist ${closingCm} cm lang. Raum schließen?`)) return;
-    const name=prompt('Name des Raums:');
-    if(name===null)return;
-    if(!name.trim()||name.length>80){show('Bitte einen Namen mit höchstens 80 Zeichen eingeben.',true);return;}
-    plan.rooms.push({name:name.trim(),points:draft});selected=plan.rooms.length-1;draft=null;dirty=true;render();show('Raum angelegt. Zum Übernehmen speichern.');
-  };
   svg.addEventListener('click', e=>{
     if(!editing||draft===null)return;
     const p=svg.createSVGPoint();p.x=e.clientX;p.y=e.clientY;const pos=p.matrixTransform(svg.getScreenCTM().inverse());
     if(pos.x<0||pos.y<0||pos.x>20||pos.y>15)return;
     if(!draft.length){
-      const step=plan.grid;
-      draft.push([Number(Math.min(20,Math.round(pos.x/step)*step).toFixed(6)),Number(Math.min(15,Math.round(pos.y/step)*step).toFixed(6))]);
-      render();show('Wandlänge in cm eingeben und in die Richtung der ersten Wand klicken.');return;
+      draft.push([Number(pos.x.toFixed(6)),Number(pos.y.toFixed(6))]);
+      render();show('Für die erste Wand in die gewünschte Richtung klicken.');return;
+    }
+    if (e.target.getAttribute('data-start') === 'true') {
+      if (!canCloseRoom(draft)) { show('Der Raum lässt sich noch nicht rechtwinklig zur ersten Ecke schließen.',true); return; }
+      const name=prompt('Name des Raums:');
+      if(name===null)return;
+      if(!name.trim()||name.length>80){show('Bitte einen Namen mit höchstens 80 Zeichen eingeben.',true);return;}
+      plan.rooms.push({name:name.trim(),points:draft});selected=plan.rooms.length-1;draft=null;dirty=true;render();show('Raum angelegt. Zum Übernehmen speichern.');return;
     }
     if(draft.length>=40){show('Höchstens 40 Ecken pro Raum.',true);return;}
     try {
-      draft.push(nextWallPoint(draft,pos.x,pos.y,Number(length.value)));render();
-      show('Nächste Wandlänge eingeben und Richtung anklicken oder „Raum schließen“ wählen.');
+      const input=prompt('Länge der Wand in cm:');
+      if(input===null)return;
+      const value=Number(input.trim().replace(',', '.'));
+      draft.push(nextWallPoint(draft,pos.x,pos.y,value));render();
+      show('Für die nächste Wand in ihre Richtung klicken oder die erste Ecke zum Schließen anklicken.');
     } catch(error) { show(error.message,true); }
   });
   root.querySelector('#fp-save').onclick=async()=>{if(draft!==null){show('Bitte erst den Raum fertig zeichnen oder verwerfen.',true);return;}try{const res=await fetch('/api/floorplan',{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':root.dataset.token},body:JSON.stringify({revision,plan})});if(!res.ok)throw new Error(await res.text());revision=(await res.json()).revision;dirty=false;setEditing(false);selected=-1;render();show('Grundriss gespeichert.');}catch(e){show(e.message,true);}};
