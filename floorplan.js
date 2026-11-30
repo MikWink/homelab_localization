@@ -20,7 +20,7 @@ function roomLabelBounds(points) {
       const candidate = {x: (crossings[j] + crossings[j + 1]) / 2, y, width, height};
       if (!best || width * height > best.width * best.height) best = candidate;
     }
-  }
+  } 
   return best;
 }
 // Convert an explicitly measured wall to metre coordinates on the selected axis.
