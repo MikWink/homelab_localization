@@ -38,7 +38,7 @@
       if (current) status.textContent = `Messung läuft bei ${current.point[0]} / ${current.point[1]} m, Höhe ${current.height_cm} cm: noch ${current.remaining} Sekunden. Handy ruhig liegen lassen.`;
       else if (!busy && !status.dataset.message) status.textContent = `${state.points.length} Kalibrierpunkte gespeichert.`;
       const e = state.estimate;
-      estimate.textContent = e.status === 'estimated' ? `Geschätzte Position: ${state.rooms[e.room]?.name || 'Raum'}, ${e.point[0]} / ${e.point[1]} m. Ähnliche Punkte: ${e.candidates.length}.` : `Position unbekannt: ${e.reason}`;
+      estimate.textContent = e.status === 'estimated' ? `Geschätzte Position: ${state.rooms[e.room]?.name || 'Raum'}, ${e.point[0]} / ${e.point[1]} m. Interpolierte Schätzung, keine genaue Messung.` : `Position unbekannt: ${e.reason}`;
       window.dispatchEvent(new CustomEvent('calibration-estimate', {detail:e}));
       if (current && current.remaining === 0 && !finishing) {
         finishing = true;

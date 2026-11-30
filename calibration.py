@@ -49,24 +49,52 @@ def fingerprints(observations, ids):
             for name, values in samples.items() if len(values) >= MIN_SAMPLES}
 
 
-def estimate(observations, points, ids):
+def estimate(observations, points, ids, rooms):
+    """Interpolate RSSI across each room on a bounded grid; scores are heuristic."""
     current = fingerprints(observations, ids)
     if len(current) < MIN_DEVICES:
         return {'status': 'unknown', 'reason': 'Zu wenige frische, unabhängige Messungen.'}
-    matches = []
-    for point in points:
-        common = set(current) & set(point['fingerprint'])
-        if len(common) < MIN_DEVICES:
+    candidates = []
+    for room_index, room in enumerate(rooms):
+        refs = [p for p in points if p['room'] == room_index and len(set(current) & set(p['fingerprint'])) >= MIN_DEVICES]
+        if len({tuple(p['point']) for p in refs}) < 3:
             continue
-        score = math.sqrt(sum((current[n]['median'] - point['fingerprint'][n]['median']) ** 2 for n in common) / len(common))
-        # Missing devices are penalised rather than treated as an RSSI value.
-        score += 4 * (len(set(current) | set(point['fingerprint'])) - len(common))
-        matches.append((score, point))
-    matches.sort(key=lambda v: v[0])
-    if len({tuple(p['point']) for _, p in matches}) < 3 or matches[0][0] > 15:
-        return {'status': 'unknown', 'reason': 'Zu wenige passende Kalibrierpunkte oder keine ausreichend ähnliche Messung.'}
-    best = matches[0][0]
-    plausible = [p for score, p in matches if score <= best + 3][:5]
-    return {'status': 'estimated', 'point': matches[0][1]['point'], 'room': matches[0][1]['room'],
-            'score_db': round(best, 1), 'candidates': [p['point'] for p in plausible],
-            'devices': len(current), 'note': 'Experimentelle Ähnlichkeit, keine statistische Konfidenz.'}
+        polygon = room['points']
+        xs, ys = [p[0] for p in polygon], [p[1] for p in polygon]
+        width, height = max(xs)-min(xs), max(ys)-min(ys)
+        # Cap per-room CPU and response size even for unusually large imported plans.
+        step = max(.2, math.sqrt(width * height / 2500))
+        nx, ny = max(1, math.ceil(width/step)), max(1, math.ceil(height/step))
+        for ix in range(nx):
+            x = min(xs) + (ix + .5) * width / nx
+            for iy in range(ny):
+                y = min(ys) + (iy + .5) * height / ny
+                if not floorplan.inside(polygon, x, y):
+                    continue
+                predicted = {}
+                for name in current:
+                    weighted, weights = 0, 0
+                    for ref in refs:
+                        if name not in ref['fingerprint']:
+                            continue
+                        dx, dy = x-ref['point'][0], y-ref['point'][1]
+                        weight = 1 / (dx*dx + dy*dy + .04)
+                        weighted += weight * ref['fingerprint'][name]['median']
+                        weights += weight
+                    if weights:
+                        predicted[name] = weighted / weights
+                common = set(current) & set(predicted)
+                if len(common) < MIN_DEVICES:
+                    continue
+                score = math.sqrt(sum((current[n]['median']-predicted[n])**2 for n in common)/len(common))
+                score += 4 * (len(current)-len(common))
+                candidates.append((score, room_index, x, y))
+    if not candidates:
+        return {'status':'unknown', 'reason':'Zu wenige passende Kalibrierpunkte in einem Raum.'}
+    candidates.sort()
+    best, room_index, x, y = candidates[0]
+    if best > 15:
+        return {'status':'unknown', 'reason':'Keine ausreichend ähnliche Messung.'}
+    return {'status':'estimated', 'point':[round(x, 3), round(y, 3)], 'room':room_index,
+            'score_db':round(best, 1), 'devices':len(current),
+            'note':'Interpolierte experimentelle Schätzung; keine statistische Konfidenz.'}
