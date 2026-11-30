@@ -1,4 +1,3 @@
-import json
 import unittest
 from unittest.mock import Mock
 import proximity
@@ -15,7 +14,9 @@ class ProximityTests(unittest.TestCase):
     def test_threshold_overlap_and_none(self):
         self.assertEqual(self.state()['position']['area'], 'Desk')
         self.assertEqual(self.state(-66,-71)['position']['state'], 'none')
-        self.assertEqual(self.state(-64,-69)['position']['state'], 'ambiguous')
+        self.assertEqual(self.state(-64,-69)['position'], {'state':'area', 'area':'Desk'})
+        self.assertEqual(self.state(-64,-50)['position']['area'], 'Bed')
+        self.assertEqual(self.state(-60,-60)['position']['area'], 'Desk')
 
     def test_stale_offline_and_disconnected(self):
         obs = [('esp-desk',84,1,-50),('esp-bed',99,1,-80)]
@@ -32,14 +33,16 @@ class ProximityTests(unittest.TestCase):
             with self.assertRaises(ValueError): proximity.validate(bad)
 
     def test_publisher_change_heartbeat_and_failure_retry(self):
-        state={'position':{'state':'none','area':None,'areas':[]}}
+        state={'position':{'state':'none','area':None}}
         send=Mock(); publisher=proximity.Publisher(lambda:state,send)
         publisher.tick(1); publisher.tick(5); self.assertEqual(send.call_count,1)
         publisher.tick(11); self.assertEqual(send.call_count,2)
-        state['position']={'state':'area','area':'Desk','areas':['Desk']}
+        state['position']={'state':'area','area':'Desk'}
         send.side_effect=OSError('offline')
         with self.assertRaises(OSError): publisher.tick(12)
         send.side_effect=None; publisher.tick(13)
-        self.assertEqual(json.loads(send.call_args.args[1])['area'],'Desk')
+        self.assertEqual(send.call_args.args[1], 'Desk')
+        self.assertEqual(proximity.position_payload({'state':'unknown','area':None}), 'unknown')
+        self.assertEqual(proximity.position_payload({'state':'none','area':None}), 'none')
 
 if __name__ == '__main__': unittest.main()

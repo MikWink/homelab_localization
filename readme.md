@@ -6,12 +6,13 @@ Die Webapp ordnet ESP32-Sensoren Bereichen zu und veröffentlicht eine schwellen
 
 Im Dashboard unter **Areas** einen Bereichsnamen, den exakten ESP-MQTT-Namen (z. B. `esp-wohnzimmer`) und einen RSSI-Schwellenwert in dBm speichern. Jeder Bereich benötigt einen eigenen ESP; vorhandene Bereiche können bearbeitet oder entfernt werden. `-65` bedeutet: Werte **größer oder gleich -65 dBm** aktivieren den Bereich (beispielsweise -60, nicht -70). Die Schwelle muss vor Ort getestet werden; RSSI schwankt und ist keine genaue Entfernung. Es gibt aktuell keine Hysterese, daher kann der Zustand nahe der Schwelle wechseln.
 
-Die Webapp veröffentlicht bei Änderungen und mindestens alle 10 Sekunden auf `localization/position` als JSON, QoS 0 und **nicht retained**:
+Die Webapp veröffentlicht bei Änderungen und mindestens alle 10 Sekunden auf `localization/position` genau einen Textwert, mit QoS 0 und **nicht retained** (kein JSON):
 
-- `{"state":"area","area":"Desk","areas":["Desk"]}`: genau ein Bereich aktiv und alle konfigurierten Sensoren auswertbar.
-- `{"state":"ambiguous","area":null,"areas":["Desk","Bed"]}`: mehrere Bereiche gleichzeitig aktiv.
-- `{"state":"none","area":null,"areas":[]}`: alle Sensoren auswertbar, keiner aktiv.
-- `{"state":"unknown","area":null,"areas":[]}`: keine Konfiguration oder mindestens ein Sensor unbekannt. `areas` kann dabei bereits aktive Bereiche enthalten.
+- `Desk`: Name des erkannten Bereichs. Sind mehrere Bereiche aktiv, gewinnt der mit dem höchsten RSSI; bei Gleichstand der erste konfigurierte Bereich.
+- `none`: alle Sensoren auswertbar, keiner aktiv.
+- `unknown`: keine Konfiguration oder mindestens ein Sensor unbekannt.
+
+Die Bereichsnamen `none` und `unknown` sollten vermieden werden, da sie nicht von den entsprechenden Zuständen unterscheidbar sind. Bestehende MQTT-Empfänger müssen vom bisherigen JSON-Format auf Text umgestellt werden.
 
 Nur Sichtungen mit `sample_age_ms` und `sample_id` aus der aktuellen ESP-Firmware werden ausgewertet; BLE-Sichtungen sind maximal 15 Sekunden aktuell. Ohne aktuelle Sichtung ist der Zustand unbekannt, **nicht** automatisch inaktiv. MQTT-Ausfall, ESP offline und fehlende Statusmeldungen führen ebenfalls zu unbekannt. Das alte `phone_present`-Timeout allein belegt keine aktuelle RSSI-Messung. Die Konfiguration wird in SQLite im bestehenden Datenvolume gespeichert; das MQTT-Konto der Webapp braucht Lesezugriff auf ESP-Topics und Schreibzugriff auf `localization/position`.
 

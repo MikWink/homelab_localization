@@ -1,5 +1,4 @@
-"""Threshold-based proximity, with explicit unknown and overlap states."""
-import json
+"""Threshold-based proximity and MQTT position publishing."""
 import logging
 import time
 
@@ -44,16 +43,18 @@ def evaluate(areas, snapshot, observations, now):
             rssi = sample[1]
             state = 'active' if rssi >= area['threshold'] else 'inactive'
         results.append({**area, 'state': state, 'rssi': rssi})
-    active = [item['name'] for item in results if item['state'] == 'active']
-    if len(active) > 1:
-        position = {'state':'ambiguous', 'area':None, 'areas':active}
-    elif any(item['state'] == 'unknown' for item in results) or not results:
-        position = {'state':'unknown', 'area':None, 'areas':active}
+    active = [item for item in results if item['state'] == 'active']
+    if any(item['state'] == 'unknown' for item in results) or not results:
+        position = {'state':'unknown', 'area':None}
     elif active:
-        position = {'state':'area', 'area':active[0], 'areas':active}
+        position = {'state':'area', 'area':max(active, key=lambda item: item['rssi'])['name']}
     else:
-        position = {'state':'none', 'area':None, 'areas':[]}
+        position = {'state':'none', 'area':None}
     return {'position': position, 'areas': results}
+
+
+def position_payload(position):
+    return position['area'] if position['state'] == 'area' else position['state']
 
 
 class Publisher:
@@ -64,7 +65,7 @@ class Publisher:
 
     def tick(self, now):
         state = self.get_state()['position']
-        payload = json.dumps(state, ensure_ascii=False, separators=(',', ':'))
+        payload = position_payload(state)
         if payload != self.last_payload or now - self.last_sent >= HEARTBEAT_SECONDS:
             sent = self.publish(TOPIC, payload)
             self.last_payload, self.last_sent = sent if isinstance(sent, str) else payload, now

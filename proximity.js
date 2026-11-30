@@ -25,7 +25,7 @@
       if (!res.ok) throw new Error('Area data unavailable');
       state = await res.json();
       const p = state.position;
-      position.textContent = p.state === 'area' ? `Current area: ${p.area}` : p.state === 'ambiguous' ? `Multiple areas active: ${p.areas.join(', ')}` : p.state === 'none' ? 'No area active' : 'Position unknown (missing or stale sensor data)';
+      position.textContent = p.state === 'area' ? `Current area: ${p.area}` : p.state === 'none' ? 'No area active' : 'Position unknown (missing or stale sensor data)';
       list.replaceChildren();
       for (const area of state.areas) {
         const row = node('div', ''); row.className='status';

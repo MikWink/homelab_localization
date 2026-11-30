@@ -145,7 +145,7 @@ def proximity_state():
 def publish_position(topic, _payload):
     # Re-evaluate after connection establishment, which may block for seconds.
     with connect_mqtt() as sock:
-        payload = json.dumps(proximity_state()['position'], ensure_ascii=False, separators=(',', ':'))
+        payload = proximity.position_payload(proximity_state()['position'])
         sock.sendall(packet(0x30, field(topic) + payload.encode('utf-8')))
         sock.sendall(b'\xe0\x00')
         return payload
