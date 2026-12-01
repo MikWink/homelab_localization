@@ -18,6 +18,7 @@ import floorplan
 import esp_monitor
 import calibration
 import proximity
+import room
 
 DATA_DIR = Path(os.environ.get('DATA_DIR', '/data'))
 TOKEN = secrets.token_urlsafe(32)
@@ -142,6 +143,33 @@ def proximity_state():
     return {'revision': revision, **result}
 
 
+def room_config(db):
+    db.execute('CREATE TABLE IF NOT EXISTS room_config (id INTEGER PRIMARY KEY CHECK(id=1), revision INTEGER NOT NULL, data TEXT NOT NULL)')
+    row = db.execute('SELECT revision,data FROM room_config WHERE id=1').fetchone()
+    return (row[0], json.loads(row[1])) if row else (0, [])
+
+
+def room_state():
+    with database() as db:
+        revision, devices = room_config(db)
+    now = time.monotonic()
+    result = room.evaluate(devices, monitor.snapshot(), monitor.observations(now-proximity.FRESH_SECONDS), now)
+    return {'revision': revision, **result}
+
+
+def publish_room(topic, _payload):
+    with connect_mqtt() as sock:
+        payload = room.payload(room_state()['position'])
+        sock.sendall(packet(0x30, field(topic) + payload.encode('utf-8')))
+        sock.sendall(b'\xe0\x00')
+        return payload
+
+
+def room_publisher_state():
+    position = room_state()['position']
+    return {'position': {'state': 'area' if position['state'] == 'room' else position['state'], 'area': position['room']}}
+
+
 def publish_position(topic, _payload):
     # Re-evaluate after connection establishment, which may block for seconds.
     with connect_mqtt() as sock:
@@ -170,6 +198,15 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_GET(self):
+        if self.path == '/api/room':
+            try:
+                self.respond(200, json.dumps(room_state(), ensure_ascii=False), 'application/json; charset=utf-8')
+            except (OSError, sqlite3.Error, ValueError):
+                self.respond(503, 'Raumkonfiguration nicht verfügbar')
+            return
+        if self.path == '/room.js':
+            self.respond(200, (Path(__file__).parent / 'room.js').read_text(), 'text/javascript; charset=utf-8')
+            return
         if self.path == '/api/proximity':
             try:
                 self.respond(200, json.dumps(proximity_state(), ensure_ascii=False), 'application/json; charset=utf-8')
@@ -241,13 +278,16 @@ class Handler(BaseHTTPRequestHandler):
         *{{box-sizing:border-box}}body{{font:15px system-ui,sans-serif;background:#090c14;color:#edf2ff;margin:0}}main{{max-width:1440px;margin:auto;padding:32px}}header{{display:flex;justify-content:space-between;align-items:center;gap:18px;margin-bottom:28px}}h1{{font-size:27px;margin:3px 0;letter-spacing:-1px}}h2{{font-size:17px;margin:0 0 8px}}p{{line-height:1.55}}.eyebrow{{font-size:11px;text-transform:uppercase;letter-spacing:.18em;color:#8b9fff;font-weight:700}}.muted,small{{color:#929eb5}}.layout{{display:grid;grid-template-columns:minmax(0,2fr) minmax(260px,1fr);gap:18px}}section{{background:#111827;border:1px solid #253047;border-radius:18px;padding:22px;box-shadow:0 12px 40px #0003}}.map{{height:390px;margin-top:20px;border:1px solid #27354b;border-radius:12px;display:grid;place-items:center;text-align:center;background-color:#0c1422;background-image:linear-gradient(#26344a55 1px,transparent 1px),linear-gradient(90deg,#26344a55 1px,transparent 1px);background-size:28px 28px}}.empty{{padding:20px;max-width:380px}}.icon{{font-size:30px;color:#8999ff}}.badge{{font-size:12px;border:1px solid #35415a;border-radius:99px;padding:7px 12px;color:#a6b4cc}}.status{{display:flex;align-items:center;gap:12px;padding:14px 0;border-bottom:1px solid #253047}}.status:last-child{{border:0}}.light{{width:10px;height:10px;border-radius:50%;background:#7c8798;flex-shrink:0}}.online{{background:#38e0a0;box-shadow:0 0 12px #38e0a0}}.offline{{background:#f46c79;box-shadow:0 0 12px #f46c79}}.unknown{{background:#8592a8}}.status span:last-child{{margin-left:auto;font-size:12px;color:#a6b4cc}}.stack{{display:grid;gap:18px;align-content:start}}details{{margin-top:18px;background:#111827;border:1px solid #253047;border-radius:18px;padding:20px}}summary{{cursor:pointer;font-weight:650}}label{{display:block;margin:12px 0 4px;color:#b7c3d7}}input,textarea{{width:100%;padding:10px;background:#0b1220;color:#fff;border:1px solid #34425c;border-radius:7px;font:inherit}}button{{background:#7585ff;color:#0a1020;font-weight:700;border:0;border-radius:8px;padding:10px 18px;margin-top:14px;cursor:pointer}}.table{{overflow-x:auto}}table{{border-collapse:collapse;width:100%}}td,th{{text-align:left;padding:9px;border-bottom:1px solid #253047;vertical-align:top;white-space:pre-wrap;overflow-wrap:anywhere}}code{{color:#a5b4ff}}@media(max-width:750px){{main{{padding:18px}}.layout{{grid-template-columns:1fr}}.map{{height:280px}}}}</style></head><body><main>
         <header><div><div class="eyebrow">Indoor Intelligence</div><h1>Localization</h1><span class="muted">Dein Raum. Dein Standort.</span></div><span class="badge">Vorbereitung</span></header>
         <div class="layout"><section id="proximity" data-token="{TOKEN}"><div class="eyebrow">Proximity</div><h2>Areas</h2><p id="position">Waiting for measurements…</p><div id="areas"></div><h2>Add area</h2><form id="area-form"><label for="area-name">Area name</label><input id="area-name" maxlength="80" required><label for="area-device">ESP MQTT name</label><input id="area-device" list="known-esps" required><datalist id="known-esps"></datalist><label for="area-threshold">RSSI threshold (dBm)</label><input id="area-threshold" type="number" min="-127" max="0" step="1" value="-65" required><button type="submit">Save area</button></form><p id="area-message" aria-live="polite"></p><small>Active when RSSI is at or above the threshold. Unknown sensors prevent a definitive position.</small><script src="/proximity.js" defer></script></section>
-        <div class="stack"><section><div class="eyebrow">Verbindung</div><h2>Systemstatus</h2><div class="status"><i class="light online"></i> Webapp <span>Aktiv</span></div><div class="status"><i class="light {mqtt_class}"></i> MQTT <span>{status}</span></div></section>
+        <div class="stack"><section id="room" data-token="{TOKEN}"><div class="eyebrow">Raumerkennung</div><h2>Geschätzter Raum</h2><p id="room-position">Warte auf Messwerte …</p><div id="room-devices"></div><h2>ESP zuordnen</h2><form id="room-form"><label for="room-device">ESP MQTT-Name</label><input id="room-device" list="known-esps" required><label for="room-name">Raumname</label><input id="room-name" maxlength="80" required><label for="room-threshold">Mindest-RSSI (dBm)</label><input id="room-threshold" type="number" min="-127" max="0" step="1" value="-75" required><button type="submit">Zuordnung speichern</button></form><p id="room-message" aria-live="polite"></p><small>Das stärkste Signal oberhalb seiner Mindestschwelle bestimmt den Raum. Fehlende Messwerte ergeben unbekannt.</small><script src="/room.js" defer></script></section><section><div class="eyebrow">Verbindung</div><h2>Systemstatus</h2><div class="status"><i class="light online"></i> Webapp <span>Aktiv</span></div><div class="status"><i class="light {mqtt_class}"></i> MQTT <span>{status}</span></div></section>
         <section><div class="eyebrow">Sensoren</div><h2>ESP32</h2><small id="esp-connection">MQTT-Empfang wird geprüft …</small><div id="esp-list"><p class="muted">Keine Daten</p></div><script src="/esp_monitor.js" defer></script></section></div></div>
         <details><summary>MQTT-Testnachricht senden</summary><p class="muted">Nur Topics unter <code>localization/</code> sind erlaubt.</p><form method="post" action="/publish"><input type="hidden" name="csrf" value="{TOKEN}"><label for="topic">Topic</label><input id="topic" name="topic" value="localization/test" maxlength="256" required><label for="message">Nachricht</label><textarea id="message" name="message" rows="4" maxlength="4096"></textarea><button type="submit">Nachricht senden</button></form><p><small>QoS 0: Das Senden bestätigt weder die Annahme durch den Broker noch die Verarbeitung durch Home Assistant.</small></p></details>
         <details><summary>Letzte Sendeversuche</summary><p><small>Letzte 100 Einträge; Zeiten in UTC. Nachrichten werden ohne automatisches Ablaufdatum gespeichert.</small></p><div class="table"><table><thead><tr><th>Zeit (UTC)</th><th>Topic</th><th>Nachricht</th><th>Ergebnis</th></tr></thead><tbody>{entries}</tbody></table></div></details></main></body></html>'''
         self.respond(200, body, headers=[('Set-Cookie', f'csrf={TOKEN}; HttpOnly; SameSite=Strict; Path=/')])
 
     def do_POST(self):
+        if self.path == '/api/room':
+            self.save_room()
+            return
         if self.path == '/api/proximity':
             self.save_areas()
             return
@@ -297,6 +337,38 @@ class Handler(BaseHTTPRequestHandler):
             self.respond(503, 'History database unavailable; check history before retrying.')
             return
         self.respond(303, '', headers=[('Location', '/')])
+
+    def save_room(self):
+        origin = urlsplit(self.headers.get('Origin', ''))
+        cookie = SimpleCookie(self.headers.get('Cookie', ''))
+        if (origin.scheme not in ('http', 'https') or origin.netloc != self.headers.get('Host', '') or
+                not cookie.get('csrf') or not secrets.compare_digest(cookie['csrf'].value, TOKEN) or
+                not secrets.compare_digest(self.headers.get('X-CSRF-Token', ''), TOKEN) or
+                self.headers.get('Content-Type', '').split(';')[0] != 'application/json'):
+            self.send_error(403)
+            return
+        try:
+            length = int(self.headers.get('Content-Length', '0'))
+            if not 0 < length <= MAX_BODY:
+                raise ValueError('Ungültige Anfragegröße')
+            data = json.loads(self.rfile.read(length))
+            if not isinstance(data, dict) or set(data) != {'revision', 'devices'} or type(data['revision']) is not int:
+                raise ValueError('Ungültige Anfrage')
+            devices = room.validate(data['devices'])
+            with database() as db:
+                room_config(db)
+                db.execute('BEGIN IMMEDIATE')
+                revision, _ = room_config(db)
+                if revision != data['revision']:
+                    self.respond(409, 'Konfiguration geändert. Bitte neu laden.')
+                    return
+                db.execute('INSERT OR REPLACE INTO room_config VALUES (1, ?, ?)', (revision+1, json.dumps(devices, ensure_ascii=False)))
+                db.commit()
+            self.respond(200, json.dumps({'revision': revision+1}), 'application/json')
+        except (ValueError, UnicodeError) as exc:
+            self.respond(400, str(exc), 'text/plain; charset=utf-8')
+        except (OSError, sqlite3.Error):
+            self.respond(503, 'Raumkonfiguration nicht verfügbar')
 
     def save_areas(self):
         origin = urlsplit(self.headers.get('Origin', ''))
@@ -431,4 +503,6 @@ class Handler(BaseHTTPRequestHandler):
 if __name__ == '__main__':
     threading.Thread(target=monitor.run, daemon=True, name='mqtt-subscriber').start()
     threading.Thread(target=proximity.Publisher(proximity_state, publish_position).run, daemon=True, name='proximity-publisher').start()
+    room_sender = proximity.Publisher(room_publisher_state, lambda _topic, value: publish_room(room.TOPIC, value))
+    threading.Thread(target=room_sender.run, daemon=True, name='room-publisher').start()
     ThreadingHTTPServer(('0.0.0.0', 8000), Handler).serve_forever()

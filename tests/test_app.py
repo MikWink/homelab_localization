@@ -97,6 +97,18 @@ class AppTests(unittest.TestCase):
         self.assertEqual(self.request('POST', '/api/floorplan', payload, {**headers, 'Origin': 'http://evil.example'})[0], 403)
         self.assertEqual(self.request('GET', '/floorplan.js')[0], 200)
 
+    def test_room_config_persistence_and_conflict(self):
+        headers = {'Content-Type':'application/json','Origin':'http://'+self.host,'Cookie':'csrf='+app.TOKEN,'X-CSRF-Token':app.TOKEN}
+        devices = [{'device':'esp-a','room':'Küche','threshold':-75}]
+        payload = json.dumps({'revision':0,'devices':devices})
+        self.assertEqual(self.request('POST','/api/room',payload,headers)[0], 200)
+        self.assertEqual(self.request('POST','/api/room',payload,headers)[0], 409)
+        self.assertEqual(self.request('POST','/api/room',payload,{**headers,'Origin':'http://evil.example'})[0], 403)
+        result = json.loads(self.request('GET','/api/room')[2])
+        self.assertEqual(result['devices'][0]['room'], 'Küche')
+        self.assertEqual(result['position']['state'], 'unknown')
+        self.assertEqual(self.request('GET','/room.js')[0], 200)
+
     def test_floorplan_device_persists(self):
         plan = {'grid': .5, 'rooms': [{'name': 'Küche', 'points': [[0,0],[4,0],[4,3],[0,3]]}],
                 'devices': [{'id':'esp-küche', 'name':'Küche ESP', 'room':0, 'walls':[3,0], 'distances':[1,.5], 'point':[1,.5]}]}
