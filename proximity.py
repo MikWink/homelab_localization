@@ -44,7 +44,7 @@ def evaluate(areas, snapshot, observations, now):
             state = 'active' if rssi >= area['threshold'] else 'inactive'
         results.append({**area, 'state': state, 'rssi': rssi})
     active = [item for item in results if item['state'] == 'active']
-    if any(item['state'] == 'unknown' for item in results) or not results:
+    if not any(item['state'] != 'unknown' for item in results):
         position = {'state':'unknown', 'area':None}
     elif active:
         position = {'state':'area', 'area':max(active, key=lambda item: item['rssi'])['name']}

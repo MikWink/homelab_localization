@@ -24,7 +24,13 @@ class RoomTests(unittest.TestCase):
         self.assertEqual(self.evaluate({'a':-50,'b':-50,'c':-60})['position']['room'], 'Wohnzimmer')
         self.assertEqual(room.evaluate(self.devices,self.snapshot,[('a',84,1,-50)],100)['position']['state'], 'unknown')
         self.snapshot['devices'][0]['status'] = 'offline'
-        self.assertEqual(self.evaluate({'a':-50,'b':-55,'c':-60})['position']['state'], 'unknown')
+        result = self.evaluate({'a':-50,'b':-55,'c':-60})
+        self.assertEqual(result['position']['room'], 'Wohnzimmer')
+        self.assertEqual(result['devices'][0]['state'], 'unknown')
+        self.assertEqual(self.evaluate({'b':-80,'c':-70})['position']['state'], 'none')
+        self.assertEqual(self.evaluate({'b':-55})['position']['state'], 'unknown')
+        self.snapshot['connected'] = False
+        self.assertEqual(self.evaluate({'b':-55,'c':-60})['position']['state'], 'unknown')
         self.assertEqual(room.evaluate([],self.snapshot,[],100)['position']['state'], 'unknown')
 
     def test_validation(self):

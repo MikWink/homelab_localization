@@ -20,9 +20,14 @@ class ProximityTests(unittest.TestCase):
 
     def test_stale_offline_and_disconnected(self):
         obs = [('esp-desk',84,1,-50),('esp-bed',99,1,-80)]
-        self.assertEqual(proximity.evaluate(self.areas,self.snapshot,obs,100)['position']['state'], 'unknown')
+        result = proximity.evaluate(self.areas,self.snapshot,obs,100)
+        self.assertEqual(result['position']['state'], 'none')
+        self.assertEqual(result['areas'][0]['state'], 'unknown')
         self.snapshot['devices'][1]['status']='offline'
-        self.assertEqual(self.state()['position']['state'], 'unknown')
+        result = self.state()
+        self.assertEqual(result['position'], {'state':'area', 'area':'Desk'})
+        self.assertEqual(result['areas'][1]['state'], 'unknown')
+        self.assertEqual(proximity.evaluate(self.areas,self.snapshot,[],100)['position']['state'], 'unknown')
         self.snapshot['connected']=False
         self.assertEqual(self.state()['position']['state'], 'unknown')
         self.assertEqual(proximity.evaluate([],self.snapshot,[],100)['position']['state'],'unknown')
