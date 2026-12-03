@@ -19,7 +19,7 @@ class RoomTests(unittest.TestCase):
         self.assertEqual(self.evaluate({'a':-70,'b':-76,'c':-66})['position']['room'], 'Wohnzimmer')
 
     def test_missing_stale_offline_and_ties(self):
-        self.assertEqual(self.evaluate({'a':-50,'b':-55})['position']['state'], 'unknown')
+        self.assertEqual(self.evaluate({'a':-50,'b':-55})['position']['room'], 'Wohnzimmer')
         self.assertEqual(self.evaluate({'a':-50,'b':-55,'c':-50})['position']['state'], 'unknown')
         self.assertEqual(self.evaluate({'a':-50,'b':-50,'c':-60})['position']['room'], 'Wohnzimmer')
         self.assertEqual(room.evaluate(self.devices,self.snapshot,[('a',84,1,-50)],100)['position']['state'], 'unknown')
@@ -28,10 +28,18 @@ class RoomTests(unittest.TestCase):
         self.assertEqual(result['position']['room'], 'Wohnzimmer')
         self.assertEqual(result['devices'][0]['state'], 'unknown')
         self.assertEqual(self.evaluate({'b':-80,'c':-70})['position']['state'], 'none')
-        self.assertEqual(self.evaluate({'b':-55})['position']['state'], 'unknown')
+        self.assertEqual(self.evaluate({'b':-55})['position']['room'], 'Wohnzimmer')
         self.snapshot['connected'] = False
         self.assertEqual(self.evaluate({'b':-55,'c':-60})['position']['state'], 'unknown')
         self.assertEqual(room.evaluate([],self.snapshot,[],100)['position']['state'], 'unknown')
+
+    def test_single_available_esp_and_weak_signal(self):
+        self.assertEqual(self.evaluate({'c':-60})['position']['room'], 'Küche')
+        self.assertEqual(self.evaluate({'a':-60})['position']['room'], 'Wohnzimmer')
+        self.assertEqual(self.evaluate({'c':-70})['position']['state'], 'none')
+        self.assertEqual(self.evaluate({})['position']['state'], 'unknown')
+        self.snapshot['devices'][2]['status'] = 'offline'
+        self.assertEqual(self.evaluate({'a':-60, 'c':-40})['position']['room'], 'Wohnzimmer')
 
     def test_validation(self):
         self.assertEqual(room.validate(self.devices), self.devices)

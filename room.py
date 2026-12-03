@@ -41,9 +41,7 @@ def evaluate(devices, snapshot, observations, now):
             state = 'eligible' if rssi >= item['threshold'] else 'weak'
         results.append({**item, 'state': state, 'rssi': rssi})
     eligible = [item for item in results if item['state'] == 'eligible']
-    configured_rooms = {item['room'] for item in results}
-    available_rooms = {item['room'] for item in results if item['state'] != 'unknown'}
-    if not configured_rooms or configured_rooms != available_rooms:
+    if not any(item['state'] != 'unknown' for item in results):
         position = {'state': 'unknown', 'room': None}
     elif not eligible:
         position = {'state': 'none', 'room': None}
