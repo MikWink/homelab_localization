@@ -29,10 +29,11 @@
       list.replaceChildren();
       for (const area of state.areas) {
         const row = node('div', ''); row.className='status';
-        const text = node('div', `${area.name} · ${area.device} · threshold ${area.threshold} dBm · ${area.state} · ${area.rssi === null ? 'no fresh RSSI' : area.rssi + ' dBm'}`);
-        const edit = node('button','Edit'); edit.type='button'; edit.className='secondary';
+        const text = node('div', ''); text.className='signal-content';
+        text.append(node('strong', `${area.name} · ${area.device}`), window.signalUI.signalBar(area.rssi, area.threshold));
+        const edit = window.signalUI.iconButton('✎', `Edit ${area.name}`);
         edit.onclick=()=>{editingDevice=area.device;name.value=area.name;device.value=area.device;threshold.value=area.threshold;name.focus();};
-        const remove = node('button','Remove'); remove.type='button'; remove.className='secondary';
+        const remove = window.signalUI.iconButton('✕', `Remove ${area.name}`);
         remove.onclick=()=>{if(confirm(`Remove area ${area.name}?`)) save(state.areas.filter(a=>a.device!==area.device).map(({name,device,threshold})=>({name,device,threshold})));};
         row.append(text,edit,remove); list.append(row);
       }

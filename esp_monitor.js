@@ -32,6 +32,7 @@ function renderEsp(data) {
       const description = !measurement ? 'Keine aktuelle Messung' : measurement.phone_present
         ? `Handy erkannt · ${measurement.rssi} dBm` : 'Handy nicht erkannt';
       row.append(text('p', description + (measurement ? ` · vor ${device.age_seconds} s` : ''), 'muted'));
+      row.append(window.signalUI.signalBar(measurement?.phone_present ? measurement.rssi : null));
       espList.append(row);
     }
 }

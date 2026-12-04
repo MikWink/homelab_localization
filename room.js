@@ -27,10 +27,11 @@
       list.replaceChildren();
       for (const item of state.devices) {
         const row = node('div', ''); row.className = 'status';
-        const text = node('div', `${item.device} · ${item.room} · mindestens ${item.threshold} dBm · ${item.rssi === null ? 'keine aktuelle Messung' : item.rssi + ' dBm'} · ${item.state}`);
-        const edit = node('button', 'Bearbeiten'); edit.type = 'button'; edit.className = 'secondary';
+        const text = node('div', ''); text.className = 'signal-content';
+        text.append(node('strong', `${item.device} · ${item.room}`), window.signalUI.signalBar(item.rssi, item.threshold));
+        const edit = window.signalUI.iconButton('✎', `${item.device} bearbeiten`);
         edit.onclick = () => { editing = item.device; device.value = item.device; name.value = item.room; threshold.value = item.threshold; device.focus(); };
-        const remove = node('button', 'Entfernen'); remove.type = 'button'; remove.className = 'secondary';
+        const remove = window.signalUI.iconButton('✕', `${item.device} entfernen`);
         remove.onclick = () => { if (confirm(`Zuordnung für ${item.device} entfernen?`)) save(state.devices.filter(d => d.device !== item.device).map(({device,room,threshold}) => ({device,room,threshold}))); };
         row.append(text, edit, remove); list.append(row);
       }
